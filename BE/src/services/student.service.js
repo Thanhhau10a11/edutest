@@ -11,7 +11,8 @@ const {
   Subject,
   Question,
   QuestionOption,
-  WalletTransaction
+  WalletTransaction,
+  CheatLog
 } = require('../models');
 const { EXAM_STATUS, WALLET_TYPES } = require('../constants/examStatus');
 const { emitStudentStatusUpdate, getIO } = require('../config/socket');
@@ -65,7 +66,7 @@ class StudentService {
         {
           model: Exam,
           as: 'exam',
-          where: { is_active: true },
+          where: { is_active: true, status: 'published' },
           include: [
             {
               model: Teacher,
@@ -102,6 +103,13 @@ class StudentService {
       const attempt = attemptMap[exam.id];
       const pinConfig = getExamPinConfig(exam.id, classId);
 
+      const now = new Date();
+      const startDt = assign.start_time ? new Date(assign.start_time) : null;
+      const endDt = assign.end_time ? new Date(assign.end_time) : null;
+      let scheduleStatus = 'ongoing';
+      if (endDt && now > endDt) scheduleStatus = 'ended';
+      else if (startDt && now < startDt) scheduleStatus = 'upcoming';
+
       return {
         assignment_id: assign.id,
         exam_id: exam.id,
@@ -115,6 +123,7 @@ class StudentService {
         requires_pin: Boolean(pinConfig.isPinRequired),
         start_time: assign.start_time,
         end_time: assign.end_time,
+        schedule_status: scheduleStatus,
         student_attempt: attempt
           ? {
               status: attempt.status,
@@ -124,7 +133,8 @@ class StudentService {
               correct_answers_count:
                 attempt.status === EXAM_STATUS.COMPLETED ? attempt.correct_answers_count : null,
               earned_coins: attempt.earned_coins,
-              earned_points: attempt.earned_points
+              earned_points: attempt.earned_points,
+              teacher_note: attempt.teacher_note || null
             }
           : {
               status: EXAM_STATUS.NOT_STARTED,
@@ -133,7 +143,8 @@ class StudentService {
               total_score: null,
               correct_answers_count: null,
               earned_coins: 0,
-              earned_points: 0
+              earned_points: 0,
+              teacher_note: null
             }
       };
     });
@@ -704,6 +715,526 @@ class StudentService {
       earned_points: earnedPoints,
       questions_result: evaluationResults
     };
+  }
+
+  /**
+   * Dashboard học tập cá nhân cho học sinh:
+   * Điểm TB, xu hướng điểm, thời gian làm bài TB, chủ đề yếu, huy hiệu thành tích, lịch thi sắp tới
+   */
+  static async getStudentDashboard(studentId, classId) {
+    const student = await Student.findByPk(studentId, {
+      include: [
+        {
+          model: ClassRoom,
+          as: 'classroom',
+          attributes: ['id', 'name', 'code'],
+          include: [{ model: Grade, as: 'grade', attributes: ['id', 'name'] }]
+        }
+      ]
+    });
+
+    const attempts = await ExamAttempt.findAll({
+      where: { student_id: studentId, status: EXAM_STATUS.COMPLETED },
+      order: [['submitted_at', 'ASC'], ['id', 'ASC']],
+      include: [
+        {
+          model: Exam,
+          as: 'exam',
+          attributes: ['id', 'code', 'title', 'duration_minutes', 'total_questions', 'subject_id'],
+          include: [{ model: Subject, as: 'subject', attributes: ['id', 'name', 'code', 'color'] }]
+        },
+        {
+          model: AttemptDetail,
+          as: 'details',
+          include: [
+            {
+              model: Question,
+              as: 'question',
+              attributes: ['id', 'topic', 'difficulty', 'subject_id'],
+              include: [{ model: Subject, as: 'subject', attributes: ['id', 'name'] }]
+            }
+          ]
+        }
+      ]
+    });
+
+    const normalizedAttempts = attempts.map((a) => {
+      const totalQ = a.exam?.total_questions || (a.details ? a.details.length : 0) || 1;
+      let score = Number(a.total_score || 0);
+      if (score > 10 && a.correct_answers_count !== null) {
+        score = Number(((a.correct_answers_count / totalQ) * 10).toFixed(2));
+      } else if (score > 10) {
+        score = 10;
+      }
+      let durationSec = null;
+      if (a.started_at && a.submitted_at) {
+        const diff = Math.round((new Date(a.submitted_at) - new Date(a.started_at)) / 1000);
+        if (diff > 0 && diff < 86400) durationSec = diff;
+      }
+      return {
+        attempt_id: a.id,
+        exam_id: a.exam_id,
+        exam_title: a.exam?.title || `Đề #${a.exam_id}`,
+        subject_name: a.exam?.subject?.name || 'Tổng hợp',
+        score,
+        correct_answers_count: Number(a.correct_answers_count || 0),
+        total_questions: totalQ,
+        duration_seconds: durationSec,
+        submitted_at: a.submitted_at || a.updatedAt,
+        teacher_note: a.teacher_note || null,
+        details: a.details || []
+      };
+    });
+
+    const completedCount = normalizedAttempts.length;
+    const avgScore =
+      completedCount > 0
+        ? Number((normalizedAttempts.reduce((s, a) => s + a.score, 0) / completedCount).toFixed(2))
+        : 0;
+    const highestScore =
+      completedCount > 0 ? Math.max(...normalizedAttempts.map((a) => a.score)) : 0;
+
+    let totalCorrect = 0;
+    let totalAnswered = 0;
+    let totalDurationSec = 0;
+    let durationSampleCount = 0;
+    let durationQuestionsCount = 0;
+
+    const topicStatsMap = {};
+
+    normalizedAttempts.forEach((a) => {
+      totalCorrect += a.correct_answers_count;
+      totalAnswered += a.total_questions;
+      if (a.duration_seconds !== null) {
+        totalDurationSec += a.duration_seconds;
+        durationSampleCount += 1;
+        durationQuestionsCount += a.total_questions;
+      }
+
+      a.details.forEach((d) => {
+        const topicName =
+          d.question?.topic ||
+          (d.question?.subject?.name ? `Chuyên đề ${d.question.subject.name}` : null) ||
+          `Chuyên đề ${a.subject_name}`;
+        if (!topicStatsMap[topicName]) {
+          topicStatsMap[topicName] = {
+            topic: topicName,
+            subject_name: d.question?.subject?.name || a.subject_name,
+            total: 0,
+            correct: 0,
+            wrong: 0
+          };
+        }
+        topicStatsMap[topicName].total += 1;
+        if (d.is_correct) topicStatsMap[topicName].correct += 1;
+        else topicStatsMap[topicName].wrong += 1;
+      });
+    });
+
+    const accuracyRate = totalAnswered > 0 ? Number(((totalCorrect / totalAnswered) * 100).toFixed(1)) : 0;
+    const avgDurationSeconds = durationSampleCount > 0 ? Math.round(totalDurationSec / durationSampleCount) : 0;
+    const avgSecondsPerQuestion =
+      durationQuestionsCount > 0 ? Math.round(totalDurationSec / durationQuestionsCount) : 0;
+
+    const topicBreakdown = Object.values(topicStatsMap)
+      .map((t) => ({
+        ...t,
+        accuracy: t.total > 0 ? Number(((t.correct / t.total) * 100).toFixed(1)) : 0
+      }))
+      .sort((a, b) => a.accuracy - b.accuracy || b.wrong - a.wrong);
+
+    const weakTopics = topicBreakdown.filter((t) => t.accuracy < 75 || t.wrong > 0).slice(0, 6);
+
+    // Personal Achievement Badges
+    const improvedRecently =
+      normalizedAttempts.length >= 2 &&
+      normalizedAttempts[normalizedAttempts.length - 1].score >
+        normalizedAttempts[normalizedAttempts.length - 2].score;
+    const perfectScoreCount = normalizedAttempts.filter((a) => a.score >= 9.5).length;
+
+    const achievements = [
+      {
+        id: 'first_exam',
+        title: 'Khởi đầu vững chắc',
+        desc: 'Hoàn thành bài kiểm tra đầu tiên',
+        icon: 'rocket',
+        unlocked: completedCount >= 1,
+        progress: Math.min(completedCount, 1),
+        target: 1
+      },
+      {
+        id: 'five_exams',
+        title: 'Học sinh chăm chỉ',
+        desc: 'Hoàn thành ít nhất 5 bài thi / luyện tập',
+        icon: 'flame',
+        unlocked: completedCount >= 5,
+        progress: Math.min(completedCount, 5),
+        target: 5
+      },
+      {
+        id: 'ten_exams',
+        title: 'Bậc thầy luyện đề',
+        desc: 'Chinh phục cột mốc 10 bài hoàn thành',
+        icon: 'trophy',
+        unlocked: completedCount >= 10,
+        progress: Math.min(completedCount, 10),
+        target: 10
+      },
+      {
+        id: 'high_achiever',
+        title: 'Học lực Xuất sắc',
+        desc: 'Đạt điểm trung bình từ 8.0 trở lên',
+        icon: 'star',
+        unlocked: completedCount > 0 && avgScore >= 8.0,
+        progress: Number(Math.min(avgScore, 8.0).toFixed(1)),
+        target: 8.0
+      },
+      {
+        id: 'score_improver',
+        title: 'Tiến bộ vượt bậc',
+        desc: 'Điểm bài thi gần nhất cao hơn bài trước đó',
+        icon: 'trending',
+        unlocked: improvedRecently,
+        progress: improvedRecently ? 1 : 0,
+        target: 1
+      },
+      {
+        id: 'perfect_master',
+        title: 'Chinh phục điểm tối đa',
+        desc: 'Đạt từ 9.5 điểm trở lên trong 1 bài thi',
+        icon: 'award',
+        unlocked: perfectScoreCount >= 1,
+        progress: Math.min(perfectScoreCount, 1),
+        target: 1
+      }
+    ];
+
+    // Upcoming & Open exams for this student's class
+    const availableExams = await this.getAvailableExams(studentId, classId);
+    const upcomingExams = availableExams
+      .filter((ex) => ex.student_attempt?.status !== EXAM_STATUS.COMPLETED)
+      .slice(0, 6);
+
+    const recentNotes = normalizedAttempts
+      .filter((a) => Boolean(a.teacher_note))
+      .slice(-5)
+      .reverse()
+      .map((a) => ({
+        exam_title: a.exam_title,
+        score: a.score,
+        teacher_note: a.teacher_note,
+        submitted_at: a.submitted_at
+      }));
+
+    return {
+      student: {
+        id: student?.id || studentId,
+        student_code: student?.student_code,
+        full_name: student?.full_name,
+        class_name: student?.classroom?.name || '',
+        grade_name: student?.classroom?.grade?.name || '',
+        wallet_coins: student?.wallet_coins || 0,
+        reward_points: student?.reward_points || 0
+      },
+      overview: {
+        completed_exams: completedCount,
+        average_score: avgScore,
+        highest_score: highestScore,
+        accuracy_rate: accuracyRate,
+        total_correct: totalCorrect,
+        total_answered: totalAnswered,
+        avg_duration_seconds: avgDurationSeconds,
+        avg_seconds_per_question: avgSecondsPerQuestion,
+        unlocked_badges_count: achievements.filter((b) => b.unlocked).length
+      },
+      score_trend: normalizedAttempts.slice(-10).map((a) => ({
+        attempt_id: a.attempt_id,
+        exam_title: a.exam_title,
+        subject_name: a.subject_name,
+        score: a.score,
+        duration_seconds: a.duration_seconds,
+        submitted_at: a.submitted_at
+      })),
+      weak_topics: weakTopics,
+      topic_breakdown: topicBreakdown,
+      achievements,
+      upcoming_exams: upcomingExams,
+      recent_teacher_notes: recentNotes
+    };
+  }
+
+  /**
+   * Lấy danh sách môn học, chủ đề và số lượng câu hỏi theo mức độ cho Luyện tập chủ động
+   */
+  static async getPracticeOptions() {
+    const subjects = await Subject.findAll({
+      attributes: ['id', 'name', 'code', 'color'],
+      order: [['name', 'ASC']]
+    });
+
+    const rawQuestions = await Question.findAll({
+      attributes: ['id', 'subject_id', 'topic', 'difficulty', 'content']
+    });
+
+    // Loại bỏ các câu hỏi trùng nội dung (do nhân bản khi tạo đề thi/ma trận) để số đếm khớp 100% lúc sinh đề luyện tập
+    const seenContent = new Set();
+    const questions = rawQuestions.filter((q) => {
+      const cKey = (q.content || '').trim().toLowerCase();
+      if (!cKey || seenContent.has(cKey)) return false;
+      seenContent.add(cKey);
+      return true;
+    });
+
+    const topicMap = {};
+    const difficultyCounts = { nhan_biet: 0, thong_hieu: 0, van_dung: 0, van_dung_cao: 0 };
+
+    questions.forEach((q) => {
+      const diff = q.difficulty || 'thong_hieu';
+      if (difficultyCounts[diff] !== undefined) difficultyCounts[diff] += 1;
+
+      const t = (q.topic || 'Chuyên đề Tổng hợp').trim();
+      const key = `${q.subject_id || 0}__${t}`;
+      if (!topicMap[key]) {
+        topicMap[key] = {
+          subject_id: q.subject_id || null,
+          topic: t,
+          total: 0,
+          nhan_biet: 0,
+          thong_hieu: 0,
+          van_dung: 0,
+          van_dung_cao: 0
+        };
+      }
+      topicMap[key].total += 1;
+      if (topicMap[key][diff] !== undefined) topicMap[key][diff] += 1;
+    });
+
+    return {
+      total_questions: questions.length,
+      subjects,
+      topics: Object.values(topicMap).sort((a, b) => b.total - a.total),
+      difficulty_counts: difficultyCounts
+    };
+  }
+
+  /**
+   * Tự tạo bài luyện tập theo Môn / Chủ đề / Mức độ khó (không lộ đáp án đúng)
+   */
+  static async generateCustomPractice({ subject_id = null, topic = '', difficulty = '', count = 10 }) {
+    const where = {};
+    if (subject_id && subject_id !== 'all') where.subject_id = Number(subject_id);
+    if (topic && topic !== 'all') where.topic = topic;
+    if (difficulty && difficulty !== 'all' && ['nhan_biet', 'thong_hieu', 'van_dung', 'van_dung_cao'].includes(difficulty)) {
+      where.difficulty = difficulty;
+    }
+
+    let pool = await Question.findAll({
+      where,
+      include: [
+        {
+          model: QuestionOption,
+          as: 'options',
+          attributes: ['id', 'question_id', 'option_key', 'content']
+        },
+        {
+          model: Subject,
+          as: 'subject',
+          attributes: ['id', 'name', 'code']
+        }
+      ]
+    });
+
+    // Deduplicate identical contents
+    const seenContent = new Set();
+    pool = pool.filter((q) => {
+      const key = (q.content || '').trim().toLowerCase();
+      if (seenContent.has(key)) return false;
+      seenContent.add(key);
+      return true;
+    });
+
+    if (pool.length === 0) {
+      const err = new Error('Không tìm thấy câu hỏi nào khớp bộ lọc đã chọn. Hãy thử chọn chủ đề hoặc mức độ rộng hơn.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const desiredCount = Math.min(Math.max(1, Number(count) || 10), pool.length, 40);
+    const rng = createSeededRandom(`practice_${Date.now()}_${Math.random()}`);
+    const chosen = shuffleArrayWithRng(pool, rng).slice(0, desiredCount);
+
+    const formattedQuestions = chosen.map((q, idx) => {
+      const shuffledOpts = shuffleArrayWithRng(q.options || [], rng).map((opt, oIdx) => ({
+        id: opt.id,
+        question_id: opt.question_id,
+        option_key: String.fromCharCode(65 + oIdx),
+        content: opt.content
+      }));
+      return {
+        id: q.id,
+        content: q.content,
+        image_url: q.image_url || null,
+        topic: q.topic || null,
+        difficulty: q.difficulty || 'thong_hieu',
+        subject_name: q.subject?.name || null,
+        points: Number((10 / desiredCount).toFixed(2)),
+        order_index: idx + 1,
+        options: shuffledOpts
+      };
+    });
+
+    const diffLabelMap = {
+      nhan_biet: 'Nhận biết',
+      thong_hieu: 'Thông hiểu',
+      van_dung: 'Vận dụng',
+      van_dung_cao: 'Vận dụng cao'
+    };
+
+    const titleParts = [];
+    if (topic && topic !== 'all') titleParts.push(topic);
+    if (difficulty && difficulty !== 'all') titleParts.push(`Mức ${diffLabelMap[difficulty] || difficulty}`);
+
+    return {
+      is_custom_practice: true,
+      title: `Luyện tập: ${titleParts.length > 0 ? titleParts.join(' · ') : 'Tổng hợp kiến thức'}`,
+      duration_minutes: Math.max(10, Math.ceil(desiredCount * 1.5)),
+      total_questions: formattedQuestions.length,
+      questions: formattedQuestions
+    };
+  }
+
+  /**
+   * Chấm điểm bài Luyện tập theo chủ đề & mức độ
+   */
+  static async submitCustomPractice(studentId, { title = 'Bài luyện tập chủ đề', answers = [] }) {
+    const student = await Student.findByPk(studentId);
+    if (!student) {
+      const err = new Error('Không tìm thấy thông tin học sinh');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const qIds = answers.map((a) => Number(a.question_id)).filter(Boolean);
+    if (qIds.length === 0) {
+      const err = new Error('Vui lòng trả lời ít nhất một câu hỏi trước khi nộp bài');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const questions = await Question.findAll({
+      where: { id: qIds },
+      include: [{ model: QuestionOption, as: 'options' }]
+    });
+
+    const qMap = {};
+    questions.forEach((q) => {
+      const correctOpt = (q.options || []).find((o) => o.is_correct);
+      qMap[q.id] = { question: q, correctOptionId: correctOpt ? correctOpt.id : null };
+    });
+
+    let correctCount = 0;
+    const wrongIds = [];
+    const recoveredIds = [];
+    const evaluationResults = [];
+
+    answers.forEach((ans) => {
+      const meta = qMap[Number(ans.question_id)];
+      if (!meta) return;
+      const q = meta.question;
+      const selectedOptionId = ans.selected_option_id ? Number(ans.selected_option_id) : null;
+      const isCorrect = Boolean(selectedOptionId && selectedOptionId === meta.correctOptionId);
+      if (isCorrect) {
+        correctCount++;
+        recoveredIds.push(q.id);
+      } else {
+        wrongIds.push(q.id);
+      }
+
+      evaluationResults.push({
+        question_id: q.id,
+        content: q.content,
+        topic: q.topic || null,
+        difficulty: q.difficulty || 'thong_hieu',
+        image_url: q.image_url || null,
+        selected_option_id: selectedOptionId,
+        correct_option_id: meta.correctOptionId,
+        is_correct: isCorrect,
+        points_earned: isCorrect ? Number((10 / Math.max(1, answers.length)).toFixed(2)) : 0,
+        explanation: q.explanation || null,
+        explanation_image_url: q.explanation_image_url || null,
+        options: (q.options || []).map((o) => ({
+          id: o.id,
+          question_id: o.question_id,
+          option_key: o.option_key,
+          content: o.content,
+          is_correct: Boolean(o.is_correct)
+        }))
+      });
+    });
+
+    if (wrongIds.length > 0) recordStudentMistakes(studentId, wrongIds);
+    if (recoveredIds.length > 0) markQuestionsRecovered(studentId, recoveredIds);
+
+    const totalQuestions = Math.max(1, evaluationResults.length);
+    const totalScore = Number(((correctCount / totalQuestions) * 10).toFixed(2));
+    const earnedCoins = correctCount * 5;
+    const earnedPoints = correctCount * 3;
+
+    const transaction = await sequelize.transaction();
+    try {
+      if (earnedCoins > 0 || earnedPoints > 0) {
+        await student.increment({ wallet_coins: earnedCoins, reward_points: earnedPoints }, { transaction });
+      }
+      if (earnedCoins > 0) {
+        await WalletTransaction.create(
+          {
+            student_id: studentId,
+            type: WALLET_TYPES.COINS,
+            amount: earnedCoins,
+            reason: `Thưởng ${title} (${correctCount}/${totalQuestions} câu đúng)`
+          },
+          { transaction }
+        );
+      }
+      if (earnedPoints > 0) {
+        await WalletTransaction.create(
+          {
+            student_id: studentId,
+            type: WALLET_TYPES.POINTS,
+            amount: earnedPoints,
+            reason: `Điểm rèn luyện ${title}`
+          },
+          { transaction }
+        );
+      }
+      await transaction.commit();
+    } catch (e) {
+      await transaction.rollback();
+    }
+
+    return {
+      is_custom_practice: true,
+      exam_title: title,
+      total_score: totalScore,
+      correct_answers_count: correctCount,
+      total_questions: totalQuestions,
+      earned_coins: earnedCoins,
+      earned_points: earnedPoints,
+      questions_result: evaluationResults
+    };
+  }
+
+  /**
+   * Ghi nhận cảnh báo gian lận qua REST API (bổ sung song song với Socket.IO cho Web & Mobile)
+   */
+  static async recordCheatLog({ examId, classId, studentId, eventType = 'tab_switch', reason = '' }) {
+    return await CheatLog.create({
+      exam_id: Number(examId),
+      class_id: classId ? Number(classId) : null,
+      student_id: Number(studentId),
+      event_type: String(eventType || 'tab_switch').slice(0, 60),
+      reason: reason || 'Rời khỏi màn hình làm bài'
+    });
   }
 }
 

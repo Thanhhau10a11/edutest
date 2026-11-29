@@ -116,6 +116,90 @@ class StudentController {
       next(error);
     }
   }
+
+  /**
+   * Dashboard học tập cá nhân cho học sinh
+   * GET /api/v1/student/dashboard
+   */
+  static async getDashboard(req, res, next) {
+    try {
+      const studentId = req.user.id;
+      const classId = req.user.class_id;
+      const data = await StudentService.getStudentDashboard(studentId, classId);
+      return ApiResponse.success(res, data, 'Lấy dữ liệu Dashboard học tập thành công');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Lấy tùy chọn chủ đề & mức độ cho Luyện tập chủ động
+   * GET /api/v1/student/practice/options
+   */
+  static async getPracticeOptions(req, res, next) {
+    try {
+      const data = await StudentService.getPracticeOptions();
+      return ApiResponse.success(res, data, 'Lấy tùy chọn luyện tập thành công');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Tạo bài luyện tập theo chủ đề & mức độ
+   * POST /api/v1/student/practice/generate
+   */
+  static async generateCustomPractice(req, res, next) {
+    try {
+      const data = await StudentService.generateCustomPractice(req.body || {});
+      return ApiResponse.success(res, data, 'Tạo bài luyện tập thành công');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Nộp bài luyện tập theo chủ đề & mức độ
+   * POST /api/v1/student/practice/submit
+   */
+  static async submitCustomPractice(req, res, next) {
+    try {
+      const studentId = req.user.id;
+      const { title, answers } = req.body || {};
+      const result = await StudentService.submitCustomPractice(studentId, {
+        title,
+        answers: Array.isArray(answers) ? answers : []
+      });
+      return ApiResponse.success(res, result, 'Chấm điểm bài luyện tập thành công');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Ghi log cảnh báo gian lận
+   * POST /api/v1/student/cheat-log
+   */
+  static async recordCheatLog(req, res, next) {
+    try {
+      const studentId = req.user.id;
+      const classId = req.user.class_id;
+      const { exam_id, event_type, reason } = req.body || {};
+      if (!exam_id) {
+        return ApiResponse.error(res, 'Thiếu exam_id', 400);
+      }
+      const log = await StudentService.recordCheatLog({
+        examId: exam_id,
+        classId,
+        studentId,
+        eventType: event_type,
+        reason
+      });
+      return ApiResponse.success(res, log, 'Đã ghi nhận cảnh báo');
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = StudentController;

@@ -3,6 +3,9 @@ const router = express.Router();
 const QuestionController = require('../controllers/question.controller');
 const authenticate = require('../middlewares/auth.middleware');
 
+// GET /api/v1/questions/meta - Lấy metadata chủ đề & mức độ khó
+router.get('/meta', QuestionController.getMeta);
+
 // GET /api/v1/questions - Lấy danh sách câu hỏi
 router.get('/', QuestionController.getAll);
 

@@ -25,11 +25,17 @@ import {
   EyeOff,
   CheckCircle2,
   AlertCircle,
-  LogOut
+  LogOut,
+  FileSpreadsheet,
+  Upload,
+  Download,
+  History
 } from 'lucide-react'
+import * as XLSX from 'xlsx'
 import { api } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { BackgroundMusicToggle } from '@/components/BackgroundMusicToggle'
 
 interface TeacherItem {
   id: number
@@ -56,7 +62,7 @@ interface ClassroomItem {
   code: string
 }
 
-type TabType = 'teachers' | 'students'
+type TabType = 'teachers' | 'students' | 'audit'
 
 export default function AdminModule({ onBack }: { onBack?: () => void }) {
   const router = useRouter()
@@ -70,6 +76,99 @@ export default function AdminModule({ onBack }: { onBack?: () => void }) {
   const [classrooms, setClassrooms] = useState<ClassroomItem[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+
+  // Bulk Excel Import State
+  const [showImportModal, setShowImportModal] = useState(false)
+  const [importRole, setImportRole] = useState<'student' | 'teacher'>('student')
+  const [importRows, setImportRows] = useState<any[]>([])
+  const [importFileName, setImportFileName] = useState('')
+  const [isImporting, setIsImporting] = useState(false)
+  const [importResult, setImportResult] = useState<any | null>(null)
+
+  // Audit Logs State
+  const [auditLogs, setAuditLogs] = useState<any[]>([])
+  const [auditRoleFilter, setAuditRoleFilter] = useState('')
+  const [isLoadingLogs, setIsLoadingLogs] = useState(false)
+
+  const fetchAuditLogs = async () => {
+    setIsLoadingLogs(true)
+    try {
+      const res = await api.admin.getAuditLogs({
+        actor_role: auditRoleFilter || undefined,
+        search: searchQuery || undefined,
+        limit: 120
+      })
+      if (Array.isArray(res.data)) setAuditLogs(res.data)
+    } catch {}
+    finally {
+      setIsLoadingLogs(false)
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab === 'audit') {
+      fetchAuditLogs()
+    }
+  }, [activeTab, auditRoleFilter, searchQuery])
+
+  const handleDownloadTemplate = (role: 'student' | 'teacher') => {
+    const sample =
+      role === 'student'
+        ? [
+            { student_code: 'HS101', full_name: 'Nguyễn Minh Anh', email: 'minhanh@edutest.vn', class_code: 'LOP_10A1', password: 'studentpassword' },
+            { student_code: 'HS102', full_name: 'Trần Gia Bảo', email: 'giabao@edutest.vn', class_code: 'LOP_10A1', password: 'studentpassword' }
+          ]
+        : [
+            { teacher_code: 'GV101', full_name: 'Thầy Lê Văn Hùng', email: 'hunggv@edutest.vn', phone: '0909123456', password: 'teacherpassword' },
+            { teacher_code: 'GV102', full_name: 'Cô Phạm Thu Hà', email: 'hagv@edutest.vn', phone: '0909654321', password: 'teacherpassword' }
+          ]
+    const ws = XLSX.utils.json_to_sheet(sample)
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, role === 'student' ? 'HocSinh' : 'GiaoVien')
+    XLSX.writeFile(wb, role === 'student' ? 'Mau_Nhap_HocSinh_EduTest.xlsx' : 'Mau_Nhap_GiaoVien_EduTest.xlsx')
+  }
+
+  const handleExcelFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setImportFileName(file.name)
+    setImportResult(null)
+    try {
+      const buffer = await file.arrayBuffer()
+      const wb = XLSX.read(buffer, { type: 'array' })
+      const sheet = wb.Sheets[wb.SheetNames[0]]
+      const json = XLSX.utils.sheet_to_json(sheet, { defval: '' })
+      setImportRows(json as any[])
+    } catch (err: any) {
+      alert('Không thể đọc file Excel: ' + (err.message || 'Định dạng không hợp lệ'))
+    }
+  }
+
+  const handleConfirmBulkImport = async () => {
+    if (importRows.length === 0) return
+    setIsImporting(true)
+    try {
+      const res = await api.admin.bulkImportUsers(importRole, importRows)
+      setImportResult(res.data)
+      if (importRole === 'student') {
+        const sRes = await api.admin.getStudents({ search: searchQuery })
+        if (sRes.data?.students) {
+          setStudents(sRes.data.students)
+          setTotalStudentCount(sRes.data.total || sRes.data.students.length)
+        }
+      } else {
+        const tRes = await api.admin.getTeachers({ search: searchQuery })
+        if (tRes.data?.teachers) {
+          setTeachers(tRes.data.teachers)
+          setTotalTeacherCount(tRes.data.total || tRes.data.teachers.length)
+        }
+      }
+    } catch (err: any) {
+      alert(err.message || 'Lỗi khi nhập danh sách tài khoản')
+    } finally {
+      setIsImporting(false)
+    }
+  }
 
   const handleLogout = () => {
     logout()
@@ -437,6 +536,7 @@ export default function AdminModule({ onBack }: { onBack?: () => void }) {
           HỆ THỐNG QUẢN TRỊ VIÊN · QUẢN LÝ TÀI KHOẢN & PHÂN QUYỀN
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <BackgroundMusicToggle />
           <ThemeToggle />
           {onBack && (
             <button className="secondary-button" onClick={onBack} title="Về trang chủ">
@@ -510,30 +610,94 @@ export default function AdminModule({ onBack }: { onBack?: () => void }) {
           >
             <Users size={16} /> Học sinh ({searchQuery ? students.length : (totalStudentCount || students.length)})
           </button>
+          <button
+            onClick={() => setActiveTab('audit')}
+            style={{
+              padding: '10px 24px',
+              borderRadius: 8,
+              border: 'none',
+              background: activeTab === 'audit' ? 'rgba(245,173,82,0.2)' : 'transparent',
+              color: activeTab === 'audit' ? '#fbbf24' : 'var(--muted)',
+              fontWeight: 600,
+              fontSize: 13,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8
+            }}
+          >
+            <History size={16} /> Nhật ký hoạt động
+          </button>
         </div>
 
         {/* Toolbar */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 24 }}>
-          <div className="search-box" style={{ width: 320 }}>
-            <Search size={15} />
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={activeTab === 'teachers' ? 'Tìm giáo viên...' : 'Tìm học sinh...'}
-              style={{ width: '100%' }}
-            />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="search-box" style={{ width: 320 }}>
+              <Search size={15} />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  activeTab === 'teachers'
+                    ? 'Tìm giáo viên...'
+                    : activeTab === 'students'
+                    ? 'Tìm học sinh...'
+                    : 'Tìm theo người thao tác, hành động...'
+                }
+                style={{ width: '100%' }}
+              />
+            </div>
+            {activeTab === 'audit' && (
+              <select
+                value={auditRoleFilter}
+                onChange={(e) => setAuditRoleFilter(e.target.value)}
+                style={{
+                  background: 'rgba(18,23,39,0.95)',
+                  border: '1px solid var(--line)',
+                  borderRadius: 9,
+                  padding: '8px 12px',
+                  color: '#fff',
+                  fontSize: 12.5,
+                  outline: 'none'
+                }}
+              >
+                <option value="">Tất cả vai trò</option>
+                <option value="admin">Admin</option>
+                <option value="teacher">Giáo viên</option>
+                <option value="student">Học sinh</option>
+              </select>
+            )}
           </div>
-          <button
-            className="primary-button"
-            onClick={() => {
-              setFormError(null); setFormSuccess(null)
-              if (activeTab === 'teachers') setShowCreateTeacher(true)
-              else setShowCreateStudent(true)
-            }}
-          >
-            <UserPlus size={16} />
-            {activeTab === 'teachers' ? 'Tạo tài khoản GV' : 'Tạo tài khoản HS'}
-          </button>
+
+          {activeTab !== 'audit' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button
+                className="secondary-button"
+                onClick={() => {
+                  setImportRole(activeTab === 'teachers' ? 'teacher' : 'student')
+                  setImportRows([])
+                  setImportFileName('')
+                  setImportResult(null)
+                  setShowImportModal(true)
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: 'rgba(49,213,160,0.4)', color: '#31d5a0' }}
+              >
+                <FileSpreadsheet size={16} /> Nhập Excel hàng loạt
+              </button>
+              <button
+                className="primary-button"
+                onClick={() => {
+                  setFormError(null); setFormSuccess(null)
+                  if (activeTab === 'teachers') setShowCreateTeacher(true)
+                  else setShowCreateStudent(true)
+                }}
+              >
+                <UserPlus size={16} />
+                {activeTab === 'teachers' ? 'Tạo tài khoản GV' : 'Tạo tài khoản HS'}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Table */}
@@ -628,7 +792,7 @@ export default function AdminModule({ onBack }: { onBack?: () => void }) {
                 )}
               </tbody>
             </table>
-          ) : (
+          ) : activeTab === 'students' ? (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--line)', background: 'rgba(255,255,255,0.02)' }}>
@@ -724,9 +888,196 @@ export default function AdminModule({ onBack }: { onBack?: () => void }) {
                 )}
               </tbody>
             </table>
+          ) : null}
+
+          {activeTab === 'audit' && (
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--line)', background: 'rgba(255,255,255,0.02)' }}>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: 11, color: 'var(--muted)', fontWeight: 700 }}>THỜI GIAN</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: 11, color: 'var(--muted)', fontWeight: 700 }}>NGƯỜI THAO TÁC</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: 11, color: 'var(--muted)', fontWeight: 700 }}>VAI TRÒ</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: 11, color: 'var(--muted)', fontWeight: 700 }}>HÀNH ĐỘNG</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: 11, color: 'var(--muted)', fontWeight: 700 }}>CHI TIẾT</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditLogs.map((log) => (
+                  <tr key={log.id} style={{ borderBottom: '1px solid var(--line)' }}>
+                    <td style={{ padding: '11px 16px', fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+                      {log.createdAt || log.created_at
+                        ? new Date(log.createdAt || log.created_at).toLocaleString('vi-VN')
+                        : '—'}
+                    </td>
+                    <td style={{ padding: '11px 16px', fontSize: 13, fontWeight: 600, color: '#fff' }}>
+                      {log.actor_name || 'Hệ thống'}
+                    </td>
+                    <td style={{ padding: '11px 16px' }}>
+                      <span
+                        style={{
+                          padding: '2px 8px',
+                          borderRadius: 6,
+                          fontSize: 11,
+                          fontWeight: 700,
+                          background:
+                            log.actor_role === 'admin'
+                              ? 'rgba(245,173,82,0.16)'
+                              : log.actor_role === 'teacher'
+                              ? 'rgba(139,124,246,0.16)'
+                              : 'rgba(49,213,160,0.14)',
+                          color:
+                            log.actor_role === 'admin'
+                              ? '#fbbf24'
+                              : log.actor_role === 'teacher'
+                              ? '#a78bfa'
+                              : '#31d5a0'
+                        }}
+                      >
+                        {log.actor_role}
+                      </span>
+                    </td>
+                    <td style={{ padding: '11px 16px', fontSize: 12, fontWeight: 700, color: '#38bdf8' }}>
+                      {log.action}
+                    </td>
+                    <td style={{ padding: '11px 16px', fontSize: 12.5, color: '#cbd5e1' }}>
+                      {log.details || '—'}
+                    </td>
+                  </tr>
+                ))}
+                {auditLogs.length === 0 && (
+                  <tr>
+                    <td colSpan={5} style={{ padding: 36, textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+                      {isLoadingLogs ? 'Đang tải nhật ký hệ thống...' : 'Chưa có bản ghi nhật ký hoạt động nào.'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           )}
         </div>
       </section>
+
+      {/* ==================== MODAL: NHẬP EXCEL HÀNG LOẠT ==================== */}
+      <AnimatePresence>
+        {showImportModal && (
+          <div className="result-overlay">
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="result-card"
+              style={{ maxWidth: 620, textAlign: 'left' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <h3 style={{ margin: 0, fontSize: 18, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <FileSpreadsheet size={18} color="#31d5a0" /> Nhập tài khoản hàng loạt từ Excel
+                </h3>
+                <button onClick={() => setShowImportModal(false)} style={{ background: 'none', border: 0, color: 'var(--muted)', cursor: 'pointer' }}>
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                <button
+                  type="button"
+                  onClick={() => { setImportRole('student'); setImportRows([]); setImportResult(null) }}
+                  style={{
+                    flex: 1,
+                    padding: '9px 12px',
+                    borderRadius: 9,
+                    border: `1px solid ${importRole === 'student' ? '#31d5a0' : 'var(--line)'}`,
+                    background: importRole === 'student' ? 'rgba(49,213,160,0.16)' : 'rgba(255,255,255,0.03)',
+                    color: importRole === 'student' ? '#31d5a0' : 'var(--muted)',
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Nhập Học sinh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setImportRole('teacher'); setImportRows([]); setImportResult(null) }}
+                  style={{
+                    flex: 1,
+                    padding: '9px 12px',
+                    borderRadius: 9,
+                    border: `1px solid ${importRole === 'teacher' ? '#8b7cf6' : 'var(--line)'}`,
+                    background: importRole === 'teacher' ? 'rgba(139,124,246,0.16)' : 'rgba(255,255,255,0.03)',
+                    color: importRole === 'teacher' ? '#c4b5fd' : 'var(--muted)',
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Nhập Giáo viên
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line)', marginBottom: 14 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  Cột hỗ trợ: <strong style={{ color: '#fff' }}>{importRole === 'student' ? 'student_code, full_name, email, class_code, password' : 'teacher_code, full_name, email, phone, password'}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadTemplate(importRole)}
+                  className="secondary-button"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, padding: '5px 10px' }}
+                >
+                  <Download size={13} /> Tải file mẫu .xlsx
+                </button>
+              </div>
+
+              <label
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  padding: '22px 16px',
+                  borderRadius: 12,
+                  border: '1.5px dashed rgba(139,124,246,0.45)',
+                  background: 'rgba(139,124,246,0.06)',
+                  cursor: 'pointer',
+                  marginBottom: 14
+                }}
+              >
+                <Upload size={22} color="#a78bfa" />
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#fff' }}>
+                  {importFileName ? `Đã chọn: ${importFileName} (${importRows.length} dòng)` : 'Chọn file Excel (.xlsx, .xls, .csv)'}
+                </span>
+                <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelFileChange} style={{ display: 'none' }} />
+              </label>
+
+              {importResult && (
+                <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(49,213,160,0.1)', border: '1px solid rgba(49,213,160,0.35)', marginBottom: 14, fontSize: 12.5 }}>
+                  <strong style={{ color: '#31d5a0' }}>
+                    ✓ Hoàn tất: Đã tạo mới {importResult.created_count}/{importResult.total_rows} tài khoản (Bỏ qua: {importResult.skipped_count})
+                  </strong>
+                  {Array.isArray(importResult.errors) && importResult.errors.length > 0 && (
+                    <ul style={{ margin: '8px 0 0', paddingLeft: 18, color: '#fca5a5', fontSize: 11.5, maxHeight: 110, overflowY: 'auto' }}>
+                      {importResult.errors.map((er: string, idx: number) => <li key={idx}>{er}</li>)}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button className="secondary-button" onClick={() => setShowImportModal(false)} style={{ flex: 1 }}>Đóng</button>
+                <button
+                  className="primary-button"
+                  disabled={importRows.length === 0 || isImporting}
+                  onClick={handleConfirmBulkImport}
+                  style={{ flex: 1.5, justifyContent: 'center', opacity: importRows.length === 0 || isImporting ? 0.5 : 1 }}
+                >
+                  {isImporting ? 'Đang nhập dữ liệu...' : `Xác nhận nhập ${importRows.length} dòng`}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* ==================== MODAL: TẠO GIÁO VIÊN ==================== */}
       <AnimatePresence>

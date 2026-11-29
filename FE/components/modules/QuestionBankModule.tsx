@@ -52,6 +52,8 @@ interface QuestionOptionItem {
 interface QuestionItem {
   id: number
   subject: string
+  topic?: string | null
+  difficulty?: 'nhan_biet' | 'thong_hieu' | 'van_dung' | 'van_dung_cao'
   content: string
   imageUrl?: string | null
   points: number
@@ -59,6 +61,13 @@ interface QuestionItem {
   options: QuestionOptionItem[]
   explanation: string
   explanationImageUrl?: string | null
+}
+
+const DIFFICULTY_META: Record<string, { label: string; color: string; bg: string }> = {
+  nhan_biet: { label: 'Nhận biết', color: '#31d5a0', bg: 'rgba(49,213,160,0.12)' },
+  thong_hieu: { label: 'Thông hiểu', color: '#38bdf8', bg: 'rgba(56,189,248,0.12)' },
+  van_dung: { label: 'Vận dụng', color: '#f5ad52', bg: 'rgba(245,173,82,0.14)' },
+  van_dung_cao: { label: 'Vận dụng cao', color: '#ef5f70', bg: 'rgba(239,95,112,0.14)' }
 }
 
 export default function QuestionBankModule({
@@ -75,6 +84,8 @@ export default function QuestionBankModule({
   const [isSavingQuestion, setIsSavingQuestion] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedSubject, setSelectedSubject] = useState('all')
+  const [selectedTopic, setSelectedTopic] = useState('all')
+  const [selectedDifficulty, setSelectedDifficulty] = useState('all')
   const [showAddForm, setShowAddForm] = useState(false)
 
   // Subjects / Topics State
@@ -123,6 +134,8 @@ export default function QuestionBankModule({
         const mapped: QuestionItem[] = res.data.map((q: any) => ({
           id: q.id,
           subject: q.subject?.name || (q.subject_id === 1 ? 'Toán học 10' : q.subject_id === 2 ? 'Vật Lý 10' : 'Tổng hợp'),
+          topic: q.topic || null,
+          difficulty: q.difficulty || 'thong_hieu',
           content: q.content,
           imageUrl: q.image_url,
           points: Number(q.points) || 2.0,
@@ -213,6 +226,8 @@ export default function QuestionBankModule({
 
   // New Question Form State (Single Mode)
   const [newSubject, setNewSubject] = useState('Toán học 10')
+  const [newTopic, setNewTopic] = useState('')
+  const [newDifficulty, setNewDifficulty] = useState<'nhan_biet' | 'thong_hieu' | 'van_dung' | 'van_dung_cao'>('thong_hieu')
   const [newContent, setNewContent] = useState('')
   const [newImageUrl, setNewImageUrl] = useState('')
   const [newExplanation, setNewExplanation] = useState('')
@@ -234,6 +249,8 @@ export default function QuestionBankModule({
   const handleStartEditQuestion = (q: QuestionItem) => {
     setEditingQuestionId(q.id)
     setNewSubject(q.subject)
+    setNewTopic(q.topic || '')
+    setNewDifficulty(q.difficulty || 'thong_hieu')
     setNewContent(q.content)
     setNewImageUrl(q.imageUrl || '')
     setNewExplanation(q.explanation || '')
@@ -538,6 +555,8 @@ export default function QuestionBankModule({
         content: formatQuestionAuthoringText(newContent.trim()),
         subject_id: matchedSub?.id || null,
         subject_name: newSubject,
+        topic: newTopic.trim() || `Chuyên đề ${newSubject}`,
+        difficulty: newDifficulty,
         points: 2.0,
         image_url: newImageUrl.trim() || null,
         explanation: newExplanation.trim() ? formatQuestionAuthoringText(newExplanation.trim()) : null,
@@ -637,10 +656,23 @@ export default function QuestionBankModule({
     }
   }
 
+  const availableTopics = Array.from(
+    new Set(
+      questions
+        .filter((q) => selectedSubject === 'all' || q.subject.includes(selectedSubject))
+        .map((q) => q.topic)
+        .filter((t): t is string => Boolean(t && t.trim()))
+    )
+  ).sort()
+
   const filteredQuestions = questions.filter((q) => {
-    const matchesSearch = q.content.toLowerCase().includes(searchQuery.toLowerCase())
+    const matchesSearch =
+      q.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (q.topic || '').toLowerCase().includes(searchQuery.toLowerCase())
     const matchesSubject = selectedSubject === 'all' || q.subject.includes(selectedSubject)
-    return matchesSearch && matchesSubject
+    const matchesTopic = selectedTopic === 'all' || (q.topic || '') === selectedTopic
+    const matchesDiff = selectedDifficulty === 'all' || (q.difficulty || 'thong_hieu') === selectedDifficulty
+    return matchesSearch && matchesSubject && matchesTopic && matchesDiff
   })
 
   return (
@@ -815,6 +847,36 @@ export default function QuestionBankModule({
                     + Tạo thêm môn học / chủ đề mới...
                   </option>
                 </select>
+              </div>
+
+              {/* CHỦ ĐỀ (CHƯƠNG) & MỨC ĐỘ NHẬN THỨC (4 CẤP ĐỘ) */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 14, marginBottom: 18 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>
+                    CHỦ ĐỀ / CHƯƠNG (DÙNG CHO MA TRẬN ĐỀ & LUYỆN TẬP)
+                  </label>
+                  <input
+                    value={newTopic}
+                    onChange={(e) => setNewTopic(e.target.value)}
+                    placeholder={`VD: Hàm số bậc hai, Chương 1... (Mặc định: Chuyên đề ${newSubject})`}
+                    style={{ width: '100%', padding: '10px 14px', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--line)', borderRadius: 9, color: '#fff', fontSize: 13, outline: 'none' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>
+                    MỨC ĐỘ KHÓ (CHUẨN MA TRẬN BỘ GD&ĐT)
+                  </label>
+                  <select
+                    value={newDifficulty}
+                    onChange={(e) => setNewDifficulty(e.target.value as any)}
+                    style={{ width: '100%', padding: '10px 14px', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--line)', borderRadius: 9, color: '#fff', fontSize: 13, outline: 'none' }}
+                  >
+                    <option value="nhan_biet" style={{ background: '#121727' }}>Nhận biết (Cơ bản)</option>
+                    <option value="thong_hieu" style={{ background: '#121727' }}>Thông hiểu (Trung bình)</option>
+                    <option value="van_dung" style={{ background: '#121727' }}>Vận dụng (Khá)</option>
+                    <option value="van_dung_cao" style={{ background: '#121727' }}>Vận dụng cao (Nâng cao)</option>
+                  </select>
+                </div>
               </div>
 
               {/* MATH FORMULA TOOLBAR & AI SMART PASTE BAR */}
@@ -1516,22 +1578,23 @@ export default function QuestionBankModule({
         </AnimatePresence>
 
         {/* Toolbar Filter & Search */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Lọc theo môn học:</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 20 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <select
               value={selectedSubject}
-              onChange={(e) => setSelectedSubject(e.target.value)}
+              onChange={(e) => {
+                setSelectedSubject(e.target.value)
+                setSelectedTopic('all')
+              }}
               style={{
                 background: 'rgba(18,23,39,0.95)',
                 border: '1px solid var(--line)',
                 borderRadius: 9,
-                padding: '8px 14px',
+                padding: '8px 12px',
                 color: '#fff',
-                fontSize: 13,
+                fontSize: 12.5,
                 outline: 'none',
-                cursor: 'pointer',
-                minWidth: 230
+                cursor: 'pointer'
               }}
             >
               <option value="all">Tất cả môn học ({subjects.length})</option>
@@ -1541,14 +1604,56 @@ export default function QuestionBankModule({
                 </option>
               ))}
             </select>
+
+            <select
+              value={selectedTopic}
+              onChange={(e) => setSelectedTopic(e.target.value)}
+              style={{
+                background: 'rgba(18,23,39,0.95)',
+                border: '1px solid var(--line)',
+                borderRadius: 9,
+                padding: '8px 12px',
+                color: '#fff',
+                fontSize: 12.5,
+                outline: 'none',
+                cursor: 'pointer',
+                maxWidth: 220
+              }}
+            >
+              <option value="all">Tất cả chủ đề ({availableTopics.length})</option>
+              {availableTopics.map((tp) => (
+                <option key={tp} value={tp}>{tp}</option>
+              ))}
+            </select>
+
+            <select
+              value={selectedDifficulty}
+              onChange={(e) => setSelectedDifficulty(e.target.value)}
+              style={{
+                background: 'rgba(18,23,39,0.95)',
+                border: '1px solid var(--line)',
+                borderRadius: 9,
+                padding: '8px 12px',
+                color: '#fff',
+                fontSize: 12.5,
+                outline: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="all">Mọi mức độ khó</option>
+              <option value="nhan_biet">Nhận biết</option>
+              <option value="thong_hieu">Thông hiểu</option>
+              <option value="van_dung">Vận dụng</option>
+              <option value="van_dung_cao">Vận dụng cao</option>
+            </select>
           </div>
 
-          <div className="search-box" style={{ width: 280 }}>
+          <div className="search-box" style={{ width: 260 }}>
             <Search size={15} />
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm kiếm nội dung câu hỏi..."
+              placeholder="Tìm nội dung hoặc chủ đề..."
               style={{ width: '100%' }}
             />
           </div>
@@ -1582,11 +1687,24 @@ export default function QuestionBankModule({
             >
               {/* Question Top */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 11, fontWeight: 700, color: '#8b7cf6', background: 'rgba(139,124,246,0.12)', padding: '3px 8px', borderRadius: 6 }}>
                     CÂU {idx + 1}
                   </span>
                   <span style={{ fontSize: 11, color: 'var(--muted)' }}>{q.subject}</span>
+                  {q.topic && (
+                    <span style={{ fontSize: 10.5, fontWeight: 600, color: '#c4b5fd', background: 'rgba(139,124,246,0.1)', border: '1px solid rgba(139,124,246,0.22)', padding: '2px 8px', borderRadius: 6 }}>
+                      {q.topic}
+                    </span>
+                  )}
+                  {(() => {
+                    const dm = DIFFICULTY_META[q.difficulty || 'thong_hieu'] || DIFFICULTY_META.thong_hieu
+                    return (
+                      <span style={{ fontSize: 10.5, fontWeight: 700, color: dm.color, background: dm.bg, padding: '2px 8px', borderRadius: 6 }}>
+                        {dm.label}
+                      </span>
+                    )
+                  })()}
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

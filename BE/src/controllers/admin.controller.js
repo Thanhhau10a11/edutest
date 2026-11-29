@@ -1,5 +1,6 @@
 const AdminService = require('../services/admin.service');
 const ApiResponse = require('../utils/apiResponse');
+const { logAudit } = require('../utils/auditLogger');
 
 class AdminController {
   /**
@@ -9,6 +10,14 @@ class AdminController {
   static async createTeacher(req, res, next) {
     try {
       const result = await AdminService.createTeacher(req.body);
+      await logAudit({
+        actor: req.user,
+        action: 'CREATE_TEACHER',
+        entityType: 'teacher',
+        entityId: result.id,
+        details: `Tạo tài khoản giáo viên ${result.full_name} (${result.teacher_code})`,
+        req
+      });
       return ApiResponse.success(res, result, 'Tạo tài khoản giáo viên thành công', 201);
     } catch (error) {
       next(error);
@@ -22,6 +31,14 @@ class AdminController {
   static async createStudent(req, res, next) {
     try {
       const result = await AdminService.createStudent(req.body);
+      await logAudit({
+        actor: req.user,
+        action: 'CREATE_STUDENT',
+        entityType: 'student',
+        entityId: result.id,
+        details: `Tạo tài khoản học sinh ${result.full_name} (${result.student_code})`,
+        req
+      });
       return ApiResponse.success(res, result, 'Tạo tài khoản học sinh thành công', 201);
     } catch (error) {
       next(error);
@@ -91,7 +108,9 @@ class AdminController {
    */
   static async deleteTeacher(req, res, next) {
     try {
-      const result = await AdminService.deleteTeacher(Number(req.params.id));
+      const id = Number(req.params.id);
+      const result = await AdminService.deleteTeacher(id);
+      await logAudit({ actor: req.user, action: 'DELETE_TEACHER', entityType: 'teacher', entityId: id, details: `Xóa tài khoản giáo viên #${id}`, req });
       return ApiResponse.success(res, result, 'Xóa giáo viên thành công');
     } catch (error) {
       next(error);
@@ -104,7 +123,9 @@ class AdminController {
    */
   static async deleteStudent(req, res, next) {
     try {
-      const result = await AdminService.deleteStudent(Number(req.params.id));
+      const id = Number(req.params.id);
+      const result = await AdminService.deleteStudent(id);
+      await logAudit({ actor: req.user, action: 'DELETE_STUDENT', entityType: 'student', entityId: id, details: `Xóa tài khoản học sinh #${id}`, req });
       return ApiResponse.success(res, result, 'Xóa học sinh thành công');
     } catch (error) {
       next(error);
@@ -119,6 +140,7 @@ class AdminController {
     try {
       const { id } = req.params;
       const result = await AdminService.updateTeacher(Number(id), req.body);
+      await logAudit({ actor: req.user, action: 'UPDATE_TEACHER', entityType: 'teacher', entityId: Number(id), details: `Cập nhật thông tin giáo viên ${result.full_name || `#${id}`}`, req });
       return ApiResponse.success(res, result, 'Cập nhật thông tin giáo viên thành công');
     } catch (error) {
       next(error);
@@ -133,6 +155,7 @@ class AdminController {
     try {
       const { id } = req.params;
       const result = await AdminService.toggleTeacherStatus(Number(id));
+      await logAudit({ actor: req.user, action: 'TOGGLE_TEACHER_STATUS', entityType: 'teacher', entityId: Number(id), details: `${result.message} (${result.full_name})`, req });
       return ApiResponse.success(res, result, result.message);
     } catch (error) {
       next(error);
@@ -148,6 +171,7 @@ class AdminController {
       const { id } = req.params;
       const { password } = req.body;
       const result = await AdminService.resetTeacherPassword(Number(id), password);
+      await logAudit({ actor: req.user, action: 'RESET_TEACHER_PASSWORD', entityType: 'teacher', entityId: Number(id), details: `Đặt lại mật khẩu giáo viên #${id}`, req });
       return ApiResponse.success(res, result, 'Đổi mật khẩu giáo viên thành công');
     } catch (error) {
       next(error);
@@ -162,6 +186,7 @@ class AdminController {
     try {
       const { id } = req.params;
       const result = await AdminService.updateStudent(Number(id), req.body);
+      await logAudit({ actor: req.user, action: 'UPDATE_STUDENT', entityType: 'student', entityId: Number(id), details: `Cập nhật thông tin học sinh ${result.full_name || `#${id}`}`, req });
       return ApiResponse.success(res, result, 'Cập nhật thông tin học sinh thành công');
     } catch (error) {
       next(error);
@@ -176,6 +201,7 @@ class AdminController {
     try {
       const { id } = req.params;
       const result = await AdminService.toggleStudentStatus(Number(id));
+      await logAudit({ actor: req.user, action: 'TOGGLE_STUDENT_STATUS', entityType: 'student', entityId: Number(id), details: `${result.message} (${result.full_name})`, req });
       return ApiResponse.success(res, result, result.message);
     } catch (error) {
       next(error);
@@ -191,7 +217,54 @@ class AdminController {
       const { id } = req.params;
       const { password } = req.body;
       const result = await AdminService.resetStudentPassword(Number(id), password);
+      await logAudit({
+        actor: req.user,
+        action: 'RESET_STUDENT_PASSWORD',
+        entityType: 'student',
+        entityId: Number(id),
+        details: `Đặt lại mật khẩu cho học sinh #${id}`,
+        req
+      });
       return ApiResponse.success(res, result, 'Đổi mật khẩu học sinh thành công');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Nhập tài khoản hàng loạt bằng Excel/CSV
+   * POST /api/v1/admin/users/import
+   */
+  static async bulkImportUsers(req, res, next) {
+    try {
+      const { role = 'student', rows = [] } = req.body;
+      const result = await AdminService.bulkImportUsers({ role, rows });
+      await logAudit({
+        actor: req.user,
+        action: 'BULK_IMPORT_USERS',
+        entityType: role,
+        details: `Nhập hàng loạt ${role === 'student' ? 'học sinh' : 'giáo viên'}: Tạo mới ${result.created_count}/${result.total_rows} (Bỏ qua ${result.skipped_count})`,
+        req
+      });
+      return ApiResponse.success(
+        res,
+        result,
+        `Đã nhập thành công ${result.created_count}/${result.total_rows} tài khoản`
+      );
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Xem Nhật ký hoạt động hệ thống
+   * GET /api/v1/admin/audit-logs
+   */
+  static async getAuditLogs(req, res, next) {
+    try {
+      const { actor_role, action, search, limit } = req.query;
+      const logs = await AdminService.getAuditLogs({ actor_role, action, search, limit });
+      return ApiResponse.success(res, logs, 'Lấy nhật ký hoạt động hệ thống thành công');
     } catch (error) {
       next(error);
     }

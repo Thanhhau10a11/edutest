@@ -166,9 +166,10 @@ export const api = {
 
   // 3. Exams & Assignments (Teacher)
   exams: {
-    getAll: (params?: { search?: string; page?: number; limit?: number }) => {
+    getAll: (params?: { search?: string; status?: string; page?: number; limit?: number }) => {
       const searchParams = new URLSearchParams()
       if (params?.search) searchParams.append('search', params.search)
+      if (params?.status) searchParams.append('status', params.status)
       if (params?.page) searchParams.append('page', params.page.toString())
       if (params?.limit) searchParams.append('limit', params.limit.toString())
       const qs = searchParams.toString()
@@ -179,6 +180,30 @@ export const api = {
       request<any>('/exams', {
         method: 'POST',
         body: JSON.stringify(data),
+      }),
+    createByMatrix: (data: {
+      title: string
+      code?: string
+      subject_id?: number | null
+      description?: string
+      duration_minutes?: number
+      passing_score?: number
+      status?: 'draft' | 'published'
+      class_ids?: number[]
+      is_open?: boolean
+      start_time?: string | null
+      end_time?: string | null
+      matrix: { topic?: string; difficulty?: string; count: number }[]
+    }) =>
+      request<any>('/exams/create-by-matrix', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    getSchedule: () => request<any>('/exams/schedule'),
+    updateStatus: (id: number, status: 'draft' | 'published') =>
+      request<any>(`/exams/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
       }),
     delete: (id: number) =>
       request<any>(`/exams/${id}`, {
@@ -197,7 +222,7 @@ export const api = {
     getAssignments: (id: number) => request<any[]>(`/exams/${id}/assignments`),
   },
 
-  // 4. Student Operations (with Exam PIN, Single-Device Lock & Knowledge Recovery)
+  // 4. Student Operations (with Exam PIN, Single-Device Lock, Knowledge Recovery, Dashboard & Topic Practice)
   student: {
     getAvailableExams: () => request<any[]>('/student/exams'),
     startExam: (id: number, options?: { pin?: string; deviceId?: string; deviceName?: string }) => {
@@ -218,18 +243,42 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
+    getDashboard: () => request<any>('/student/dashboard'),
+    getPracticeOptions: () => request<any>('/student/practice/options'),
+    generatePractice: (data: { subject_id?: number | string | null; topic?: string; difficulty?: string; count?: number }) =>
+      request<any>('/student/practice/generate', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    submitPractice: (data: { title?: string; answers: { question_id: number; selected_option_id: number | null }[] }) =>
+      request<any>('/student/practice/submit', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    recordCheatLog: (data: { exam_id: number; event_type?: string; reason?: string }) =>
+      request<any>('/student/cheat-log', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
     getHistory: () => request<any[]>('/student/history'),
     getWallet: () => request<any>('/student/wallet'),
     getProfile: () => request<any>('/student/profile'),
     getAttemptResult: (attemptId: number) => request<any>(`/student/attempts/${attemptId}`),
   },
 
-  // 5. Real-time Monitoring, Analytics, PIN & Single-Device Lock (Teacher)
+  // 5. Real-time Monitoring, Analytics, PIN, Notes & Cheat Logs (Teacher)
   monitor: {
     getClassExamMonitoring: (examId: number, classId: number) =>
       request<any>(`/monitor/exams/${examId}/classes/${classId}`),
     getExamAnalytics: (examId: number, classId: number) =>
       request<any>(`/monitor/exams/${examId}/classes/${classId}/analytics`),
+    saveTeacherNote: (examId: number, classId: number, studentId: number, note: string) =>
+      request<any>(`/monitor/exams/${examId}/classes/${classId}/students/${studentId}/note`, {
+        method: 'PUT',
+        body: JSON.stringify({ note }),
+      }),
+    getCheatLogs: (examId: number, classId: number) =>
+      request<any[]>(`/monitor/exams/${examId}/classes/${classId}/cheat-logs`),
     getExamSecurity: (examId: number, classId: number) =>
       request<any>(`/monitor/exams/${examId}/classes/${classId}/security`),
     updateExamPin: (
@@ -300,14 +349,18 @@ export const api = {
 
   // 8. Questions (Question Bank)
   questions: {
-    getAll: (params?: { subject_id?: number; search?: string; exam_id?: number }) => {
+    getAll: (params?: { subject_id?: number; search?: string; exam_id?: number; topic?: string; difficulty?: string }) => {
       const q = new URLSearchParams()
       if (params?.subject_id) q.set('subject_id', String(params.subject_id))
       if (params?.search) q.set('search', params.search)
       if (params?.exam_id) q.set('exam_id', String(params.exam_id))
+      if (params?.topic) q.set('topic', params.topic)
+      if (params?.difficulty) q.set('difficulty', params.difficulty)
       const queryStr = q.toString() ? `?${q.toString()}` : ''
       return request<any[]>(`/questions${queryStr}`)
     },
+    getMeta: (subjectId?: number) =>
+      request<any>(`/questions/meta${subjectId ? `?subject_id=${subjectId}` : ''}`),
     create: (data: any) =>
       request<any>('/questions', {
         method: 'POST',
@@ -395,9 +448,23 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ student_ids: studentIds, class_id: classId }),
       }),
+    bulkImportUsers: (role: 'student' | 'teacher', rows: any[]) =>
+      request<any>('/admin/users/import', {
+        method: 'POST',
+        body: JSON.stringify({ role, rows }),
+      }),
+    getAuditLogs: (params?: { actor_role?: string; action?: string; search?: string; limit?: number }) => {
+      const q = new URLSearchParams()
+      if (params?.actor_role) q.set('actor_role', params.actor_role)
+      if (params?.action) q.set('action', params.action)
+      if (params?.search) q.set('search', params.search)
+      if (params?.limit) q.set('limit', String(params.limit))
+      const qs = q.toString() ? `?${q.toString()}` : ''
+      return request<any[]>(`/admin/audit-logs${qs}`)
+    },
   },
 
-  // 10. AI Chatbox (Groq & Gemini)
+  // 10. AI Chatbox, Multi-mode Explanation & Study Roadmap (Groq & Gemini)
   chat: {
     sendMessage: (data: {
       message: string
@@ -408,6 +475,23 @@ export const api = {
       request<{ reply: string; model?: string }>('/chat', {
         method: 'POST',
         body: JSON.stringify(data),
+      }),
+    explainQuestion: (data: {
+      question_content: string
+      options?: any[]
+      correct_option?: string
+      selected_option?: string
+      existing_explanation?: string
+      mode: 'short' | 'detailed' | 'step_by_step'
+    }) =>
+      request<{ mode: string; mode_label: string; explanation: string; model?: string }>('/chat/explain-question', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    getStudyRoadmap: () =>
+      request<any>('/chat/study-roadmap', {
+        method: 'POST',
+        body: JSON.stringify({}),
       }),
   },
 }

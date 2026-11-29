@@ -45,6 +45,16 @@ const Exam = sequelize.define('Exam', {
   is_active: {
     type: DataTypes.BOOLEAN,
     defaultValue: true
+  },
+  status: {
+    type: DataTypes.ENUM('draft', 'published'),
+    allowNull: false,
+    defaultValue: 'published'
+  },
+  matrix_config: {
+    type: DataTypes.JSON,
+    allowNull: true,
+    defaultValue: null
   }
 }, {
   tableName: 'exams',

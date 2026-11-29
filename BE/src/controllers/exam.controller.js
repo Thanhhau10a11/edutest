@@ -1,5 +1,6 @@
 const ExamService = require('../services/exam.service');
 const ApiResponse = require('../utils/apiResponse');
+const { logAudit } = require('../utils/auditLogger');
 
 class ExamController {
   /**
@@ -10,7 +11,79 @@ class ExamController {
     try {
       const teacherId = req.user.id;
       const exam = await ExamService.createExam(req.body, teacherId);
+      await logAudit({
+        actor: req.user,
+        action: 'CREATE_EXAM',
+        entityType: 'exam',
+        entityId: exam.id,
+        details: `Tạo đề thi "${exam.title}" (${exam.code}) - Trạng thái: ${exam.status || 'published'}`,
+        req
+      });
       return ApiResponse.created(res, exam, 'Tạo đề thi trực tuyến thành công');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Tạo đề thi tự động theo Ma trận (Chủ đề + Mức độ + Số câu)
+   * POST /api/v1/exams/create-by-matrix
+   */
+  static async createExamByMatrix(req, res, next) {
+    try {
+      const teacherId = req.user.id;
+      const result = await ExamService.createExamByMatrix(req.body, teacherId);
+      await logAudit({
+        actor: req.user,
+        action: 'CREATE_EXAM_BY_MATRIX',
+        entityType: 'exam',
+        entityId: result.exam?.id,
+        details: `Tạo đề thi theo ma trận "${result.exam?.title}" (${result.picked_count} câu hỏi)`,
+        req
+      });
+      return ApiResponse.created(res, result, 'Tạo đề thi theo ma trận thành công');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Lấy lịch thi (sắp diễn ra, đang diễn ra, đã kết thúc)
+   * GET /api/v1/exams/schedule
+   */
+  static async getSchedule(req, res, next) {
+    try {
+      const { my_exams_only } = req.query;
+      const teacherId = my_exams_only === 'true' ? req.user.id : null;
+      const data = await ExamService.getExamSchedule({ teacherId });
+      return ApiResponse.success(res, data, 'Lấy lịch thi thành công');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Đổi trạng thái đề thi: Nháp (draft) <-> Xuất bản (published)
+   * PATCH /api/v1/exams/:id/status
+   */
+  static async updateExamStatus(req, res, next) {
+    try {
+      const { id } = req.params;
+      const { status } = req.body;
+      const exam = await ExamService.updateExamStatus(Number(id), status);
+      await logAudit({
+        actor: req.user,
+        action: status === 'published' ? 'PUBLISH_EXAM' : 'SET_EXAM_DRAFT',
+        entityType: 'exam',
+        entityId: exam.id,
+        details: `Chuyển đề thi "${exam.title}" sang trạng thái ${status === 'published' ? 'Xuất bản' : 'Bản nháp'}`,
+        req
+      });
+      return ApiResponse.success(
+        res,
+        exam,
+        status === 'published' ? 'Đã xuất bản đề thi thành công' : 'Đã chuyển đề thi về trạng thái nháp'
+      );
     } catch (error) {
       next(error);
     }
@@ -22,12 +95,13 @@ class ExamController {
    */
   static async getExams(req, res, next) {
     try {
-      const { search, page = 1, limit = 10, my_exams_only } = req.query;
+      const { search, status, page = 1, limit = 10, my_exams_only } = req.query;
       const teacherId = my_exams_only === 'true' ? req.user.id : null;
 
       const result = await ExamService.getExams({
         teacherId,
         search,
+        status,
         page,
         limit
       });

@@ -3,6 +3,7 @@
 import React, { useEffect } from 'react'
 import { ThemeProvider } from '@/lib/theme-context'
 import { AuthProvider } from '@/lib/auth-context'
+import { BackgroundMusicProvider } from '@/lib/music-context'
 import AIChatboxWidget from '@/components/modules/AIChatboxWidget'
 
 /**
@@ -43,9 +44,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <ModalScrollLockManager />
-        {children}
-        <AIChatboxWidget />
+        <BackgroundMusicProvider>
+          <ModalScrollLockManager />
+          {children}
+          <AIChatboxWidget />
+        </BackgroundMusicProvider>
       </AuthProvider>
     </ThemeProvider>
   )

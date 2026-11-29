@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
-const { Teacher, Student, ClassRoom, Grade } = require('../models');
+const { Teacher, Student, ClassRoom, Grade, AuditLog } = require('../models');
 
 class AdminService {
   /**
@@ -437,6 +437,152 @@ class AdminService {
     await student.save();
 
     return { message: 'Cập nhật mật khẩu học sinh thành công' };
+  }
+
+  /**
+   * Nhập tài khoản hàng loạt từ Excel/CSV (Học sinh hoặc Giáo viên)
+   */
+  static async bulkImportUsers({ role = 'student', rows = [] }) {
+    if (!['student', 'teacher'].includes(role)) {
+      const err = new Error('Vai trò nhập hàng loạt không hợp lệ (chỉ hỗ trợ student hoặc teacher)');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (!Array.isArray(rows) || rows.length === 0) {
+      const err = new Error('Danh sách tài khoản nhập vào đang trống');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const classrooms = await ClassRoom.findAll();
+    const classByCode = {};
+    const classByName = {};
+    classrooms.forEach((c) => {
+      if (c.code) classByCode[String(c.code).trim().toLowerCase()] = c.id;
+      if (c.name) classByName[String(c.name).trim().toLowerCase()] = c.id;
+    });
+    const defaultClassId = classrooms[0]?.id || 1;
+
+    let createdCount = 0;
+    let skippedCount = 0;
+    const errors = [];
+    const createdItems = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] || {};
+      const rowNum = i + 2; // Excel row index (after header)
+
+      try {
+        const fullName = String(r.full_name || r.ho_ten || r.name || '').trim();
+        const code = String(r.code || r.student_code || r.teacher_code || r.ma || '').trim();
+        const email = String(r.email || '').trim() || null;
+        const rawPassword = String(r.password || r.mat_khau || '123456').trim() || '123456';
+
+        if (!fullName || !code) {
+          skippedCount++;
+          errors.push(`Dòng ${rowNum}: Thiếu Mã hoặc Họ tên`);
+          continue;
+        }
+
+        if (role === 'student') {
+          const exists = await Student.findOne({
+            where: {
+              [Op.or]: [{ student_code: code }, ...(email ? [{ email }] : [])]
+            }
+          });
+          if (exists) {
+            skippedCount++;
+            errors.push(`Dòng ${rowNum} (${code}): Mã học sinh hoặc email đã tồn tại`);
+            continue;
+          }
+
+          let resolvedClassId = r.class_id ? Number(r.class_id) : null;
+          if (!resolvedClassId) {
+            const clsRaw = String(r.class_code || r.class_name || r.lop || '').trim().toLowerCase();
+            if (clsRaw) {
+              resolvedClassId = classByCode[clsRaw] || classByName[clsRaw] || defaultClassId;
+            } else {
+              resolvedClassId = defaultClassId;
+            }
+          }
+
+          const hashedPassword = await bcrypt.hash(rawPassword, 10);
+          const created = await Student.create({
+            student_code: code,
+            full_name: fullName,
+            email,
+            password: hashedPassword,
+            class_id: resolvedClassId,
+            status: 'active'
+          });
+          createdCount++;
+          createdItems.push({ id: created.id, code: created.student_code, full_name: created.full_name });
+        } else {
+          const exists = await Teacher.findOne({
+            where: {
+              [Op.or]: [{ teacher_code: code }, ...(email ? [{ email }] : [])]
+            }
+          });
+          if (exists) {
+            skippedCount++;
+            errors.push(`Dòng ${rowNum} (${code}): Mã giáo viên hoặc email đã tồn tại`);
+            continue;
+          }
+
+          const hashedPassword = await bcrypt.hash(rawPassword, 10);
+          const created = await Teacher.create({
+            teacher_code: code,
+            full_name: fullName,
+            email,
+            phone: r.phone ? String(r.phone).trim() : null,
+            password: hashedPassword,
+            status: 'active'
+          });
+          createdCount++;
+          createdItems.push({ id: created.id, code: created.teacher_code, full_name: created.full_name });
+        }
+      } catch (e) {
+        skippedCount++;
+        errors.push(`Dòng ${rowNum}: ${e.message}`);
+      }
+    }
+
+    return {
+      role,
+      total_rows: rows.length,
+      created_count: createdCount,
+      skipped_count: skippedCount,
+      errors: errors.slice(0, 50),
+      created_items: createdItems.slice(0, 50)
+    };
+  }
+
+  /**
+   * Lấy Nhật ký hoạt động hệ thống (Audit Logs)
+   */
+  static async getAuditLogs({ actor_role = '', action = '', search = '', limit = 100 } = {}) {
+    const where = {};
+    if (actor_role && ['admin', 'teacher', 'student', 'system'].includes(actor_role)) {
+      where.actor_role = actor_role;
+    }
+    if (action && action.trim()) {
+      where.action = { [Op.like]: `%${action.trim()}%` };
+    }
+    if (search && search.trim()) {
+      where[Op.or] = [
+        { actor_name: { [Op.like]: `%${search.trim()}%` } },
+        { action: { [Op.like]: `%${search.trim()}%` } },
+        { details: { [Op.like]: `%${search.trim()}%` } }
+      ];
+    }
+
+    const logs = await AuditLog.findAll({
+      where,
+      order: [['created_at', 'DESC']],
+      limit: Math.min(Number(limit) || 100, 300)
+    });
+
+    return logs;
   }
 }
 

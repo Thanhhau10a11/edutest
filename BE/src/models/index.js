@@ -11,6 +11,8 @@ const ExamAttempt = require('./ExamAttempt');
 const AttemptDetail = require('./AttemptDetail');
 const WalletTransaction = require('./WalletTransaction');
 const Subject = require('./Subject');
+const CheatLog = require('./CheatLog');
+const AuditLog = require('./AuditLog');
 
 // 0. Subject <-> Exam & Question
 Subject.hasMany(Exam, { foreignKey: 'subject_id', as: 'exams', onDelete: 'SET NULL' });
@@ -86,6 +88,16 @@ AttemptDetail.belongsTo(QuestionOption, { foreignKey: 'selected_option_id', as: 
 Student.hasMany(WalletTransaction, { foreignKey: 'student_id', as: 'wallet_transactions', onDelete: 'CASCADE' });
 WalletTransaction.belongsTo(Student, { foreignKey: 'student_id', as: 'student' });
 
+// 10. CheatLog (Lịch sử cảnh báo gian lận)
+Exam.hasMany(CheatLog, { foreignKey: 'exam_id', as: 'cheat_logs', onDelete: 'CASCADE' });
+CheatLog.belongsTo(Exam, { foreignKey: 'exam_id', as: 'exam' });
+
+Student.hasMany(CheatLog, { foreignKey: 'student_id', as: 'cheat_logs', onDelete: 'CASCADE' });
+CheatLog.belongsTo(Student, { foreignKey: 'student_id', as: 'student' });
+
+ClassRoom.hasMany(CheatLog, { foreignKey: 'class_id', as: 'cheat_logs', onDelete: 'SET NULL' });
+CheatLog.belongsTo(ClassRoom, { foreignKey: 'class_id', as: 'classroom' });
+
 module.exports = {
   sequelize,
   Teacher,
@@ -99,5 +111,7 @@ module.exports = {
   ExamAttempt,
   AttemptDetail,
   WalletTransaction,
-  Subject
+  Subject,
+  CheatLog,
+  AuditLog
 };

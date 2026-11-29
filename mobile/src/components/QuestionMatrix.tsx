@@ -7,6 +7,7 @@ interface QuestionMatrixProps {
   totalQuestions: number
   currentIndex: number
   answers: Record<number, number>
+  flagged?: Record<number, boolean>
   questionIds: number[]
   onSelectIndex: (index: number) => void
 }
@@ -15,19 +16,25 @@ export const QuestionMatrix: React.FC<QuestionMatrixProps> = ({
   totalQuestions,
   currentIndex,
   answers,
+  flagged = {},
   questionIds,
   onSelectIndex
 }) => {
   const { colors } = useTheme()
   const styles = useMemo(() => createStyles(colors), [colors])
+  const flaggedCount = Object.values(flagged).filter(Boolean).length
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Danh sách câu hỏi ({totalQuestions} câu):</Text>
+      <Text style={styles.title}>
+        Danh sách câu hỏi ({totalQuestions} câu)
+        {flaggedCount > 0 ? ` · ⚑ ${flaggedCount} đánh dấu` : ''}:
+      </Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.list}>
         {Array.from({ length: totalQuestions }).map((_, idx) => {
           const qId = questionIds[idx]
           const isAnswered = qId !== undefined && answers[qId] !== undefined
+          const isFlagged = qId !== undefined && Boolean(flagged[qId])
           const isCurrent = currentIndex === idx
 
           return (
@@ -37,6 +44,7 @@ export const QuestionMatrix: React.FC<QuestionMatrixProps> = ({
               style={[
                 styles.item,
                 isAnswered && styles.itemAnswered,
+                isFlagged && styles.itemFlagged,
                 isCurrent && styles.itemCurrent
               ]}
             >
@@ -44,11 +52,13 @@ export const QuestionMatrix: React.FC<QuestionMatrixProps> = ({
                 style={[
                   styles.itemText,
                   isAnswered && styles.itemTextAnswered,
+                  isFlagged && !isCurrent && { color: '#f59e0b' },
                   isCurrent && styles.itemTextCurrent
                 ]}
               >
                 {idx + 1}
               </Text>
+              {isFlagged && <Text style={styles.flagDot}>⚑</Text>}
             </TouchableOpacity>
           )
         })}
@@ -89,6 +99,17 @@ const createStyles = (colors: ThemeColors) =>
     itemAnswered: {
       backgroundColor: 'rgba(139, 124, 246, 0.22)',
       borderColor: colors.primary
+    },
+    itemFlagged: {
+      borderColor: '#f59e0b',
+      backgroundColor: 'rgba(245, 158, 11, 0.16)'
+    },
+    flagDot: {
+      position: 'absolute',
+      top: 1,
+      right: 2,
+      fontSize: 8,
+      color: '#f59e0b'
     },
     itemCurrent: {
       borderWidth: 2,

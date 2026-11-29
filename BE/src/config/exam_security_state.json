@@ -41,6 +41,13 @@
       "pinCode": "317715",
       "isPinRequired": true,
       "updatedAt": "2026-10-29T04:56:10.389Z"
+    },
+    "10_1": {
+      "examId": 10,
+      "classId": 1,
+      "pinCode": "363408",
+      "isPinRequired": true,
+      "updatedAt": "2026-11-28T08:30:21.490Z"
     }
   },
   "deviceLocks": {
@@ -67,9 +74,27 @@
       "lockedAt": "2026-10-29T04:56:21.797Z",
       "lastActiveAt": "2026-10-29T04:56:29.660Z",
       "status": "completed"
+    },
+    "11_10": {
+      "studentId": 11,
+      "studentCode": "HS_STUDENT",
+      "studentName": "Student Demo",
+      "examId": 10,
+      "classId": 1,
+      "deviceId": "DEV-WJZDYO-GV5E",
+      "deviceName": "Edge trên Windows (DEV-WJZDYO)",
+      "lockedAt": "2026-11-28T08:30:39.656Z",
+      "lastActiveAt": "2026-11-28T08:38:24.098Z",
+      "status": "completed"
     }
   },
   "studentRecovery": {
+    "1": {
+      "recoveredQuestionIds": [],
+      "mistakeCounts": {},
+      "lastPracticedAt": null,
+      "sessionsCount": 0
+    },
     "11": {
       "recoveredQuestionIds": [
         2
@@ -83,7 +108,10 @@
         "16": 3,
         "17": 3,
         "19": 1,
-        "21": 2
+        "21": 2,
+        "24": 1,
+        "25": 1,
+        "26": 1
       },
       "lastPracticedAt": "2026-11-07T08:22:22.386Z",
       "sessionsCount": 2

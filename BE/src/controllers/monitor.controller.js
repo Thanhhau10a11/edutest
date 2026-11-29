@@ -1,5 +1,6 @@
 const MonitorService = require('../services/monitor.service');
 const ApiResponse = require('../utils/apiResponse');
+const { logAudit } = require('../utils/auditLogger');
 const { emitTeacherBroadcast, getBroadcastHistory } = require('../config/socket');
 const {
   getExamPinConfig,
@@ -172,6 +173,51 @@ class MonitorController {
           ? 'Đã mở khóa thiết bị cho học sinh thành công'
           : 'Đã mở khóa thiết bị cho toàn bộ lớp học'
       );
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Lưu ghi chú nhận xét của giáo viên cho kết quả học sinh
+   * PUT /api/v1/monitor/exams/:examId/classes/:classId/students/:studentId/note
+   */
+  static async saveTeacherNote(req, res, next) {
+    try {
+      const { examId, classId, studentId } = req.params;
+      const { note } = req.body;
+      const result = await MonitorService.saveTeacherNote({
+        examId: Number(examId),
+        classId: Number(classId),
+        studentId: Number(studentId),
+        note
+      });
+      await logAudit({
+        actor: req.user,
+        action: 'SAVE_TEACHER_NOTE',
+        entityType: 'exam_attempt',
+        entityId: result.attempt_id,
+        details: `Cập nhật nhận xét cho HS #${studentId} (Đề #${examId})`,
+        req
+      });
+      return ApiResponse.success(res, result, 'Đã lưu ghi chú nhận xét cho học sinh');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Lấy lịch sử cảnh báo gian lận đã lưu trong DB
+   * GET /api/v1/monitor/exams/:examId/classes/:classId/cheat-logs
+   */
+  static async getCheatLogs(req, res, next) {
+    try {
+      const { examId, classId } = req.params;
+      const logs = await MonitorService.getCheatLogs({
+        examId: Number(examId),
+        classId: Number(classId)
+      });
+      return ApiResponse.success(res, logs, 'Lấy lịch sử cảnh báo phòng thi thành công');
     } catch (error) {
       next(error);
     }

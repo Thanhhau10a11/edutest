@@ -14,10 +14,32 @@ const app = express();
 app.use(helmet({ crossOriginResourcePolicy: false }));
 
 // CORS config
-const allowedOrigins = process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',') : '*';
+const parseAllowedOrigins = () => {
+  const envOrigins = process.env.CLIENT_URL
+    ? process.env.CLIENT_URL.split(',').map((u) => u.trim()).filter(Boolean)
+    : [];
+  return envOrigins;
+};
+
+const allowedOriginsList = parseAllowedOrigins();
+
 app.use(
   cors({
-    origin: allowedOrigins,
+    origin: (origin, callback) => {
+      // Allow requests with no origin (like mobile apps, curl, or Postman)
+      if (!origin) return callback(null, true);
+
+      // In development, automatically allow all localhost and 127.0.0.1 origins on any port
+      if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        return callback(null, true);
+      }
+
+      if (allowedOriginsList.length === 0 || allowedOriginsList.includes('*') || allowedOriginsList.includes(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error(`Not allowed by CORS: ${origin}`));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'x-device-id', 'x-device-name', 'x-exam-pin']

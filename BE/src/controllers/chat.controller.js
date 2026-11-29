@@ -365,4 +365,313 @@ QUY TẮC ĐỊNH DẠNG CÔNG THỨC TOÁN HỌC & CÂU HỎI (BẮT BUỘC TU�
   }
 };
 
-module.exports = { chatAI };
+const StudentService = require('../services/student.service');
+
+async function callEduTestLLM({ systemPrompt, userPrompt, temperature = 0.5 }) {
+  const apiKey = process.env.GROQ_API_KEY;
+  const geminiApiKey = process.env.GEMINI_API_KEY;
+
+  const modelsToTry = [
+    process.env.GROQ_MODEL,
+    'groq/compound-mini',
+    'llama-3.3-70b-versatile',
+    'llama-3.1-8b-instant'
+  ].filter((m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx);
+
+  if (apiKey) {
+    for (const model of modelsToTry) {
+      try {
+        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt }
+            ],
+            temperature
+          })
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          const raw = data.choices?.[0]?.message?.content;
+          if (raw) return { text: normalizeMathOutput(raw), model };
+        }
+      } catch (e) {}
+    }
+  }
+
+  if (geminiApiKey) {
+    try {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiApiKey}`;
+      const resp = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }]
+        })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (raw) return { text: normalizeMathOutput(raw), model: 'gemini-2.0-flash' };
+      }
+    } catch (e) {}
+  }
+
+  return null;
+}
+
+/**
+ * POST /api/v1/chat/explain-question
+ * AI giải thích đáp án theo 3 chế độ: short (ngắn gọn), detailed (chi tiết), step_by_step (từng bước)
+ */
+const explainQuestionAI = async (req, res) => {
+  try {
+    const {
+      question_content = '',
+      options = [],
+      correct_option = '',
+      selected_option = '',
+      existing_explanation = '',
+      mode = 'short'
+    } = req.body || {};
+
+    if (!question_content || !String(question_content).trim()) {
+      return res.status(400).json({ success: false, message: 'Thiếu nội dung câu hỏi' });
+    }
+
+    const modeMap = {
+      short: {
+        label: 'Giải thích ngắn gọn',
+        instruction: 'Giải thích thật ngắn gọn trong 2–3 câu súc tích, chỉ thẳng lý do đáp án đúng và công thức/kiến thức cốt lõi.'
+      },
+      detailed: {
+        label: 'Giải thích chi tiết',
+        instruction: 'Giải thích đầy đủ bản chất kiến thức, phân tích vì sao đáp án đúng là chính xác và chỉ ra lỗi sai phổ biến ở các phương án nhiễu.'
+      },
+      step_by_step: {
+        label: 'Hướng dẫn từng bước',
+        instruction: 'Trình bày theo từng bước đánh số rõ ràng (Bước 1, Bước 2, Bước 3...) để học sinh dễ dàng tự giải lại dạng bài này.'
+      }
+    };
+
+    const chosenMode = modeMap[mode] || modeMap.short;
+    const optionsText = Array.isArray(options)
+      ? options.map((o) => `${o.option_key || o.key || ''}. ${o.content || ''}`).join('\n')
+      : '';
+
+    const systemPrompt =
+      'Bạn là gia sư AI EduTest tận tâm, giảng bài bằng tiếng Việt chuẩn mực, dễ hiểu. ' +
+      'KHÔNG dùng cú pháp LaTeX rườm rà ($...$, \\frac); viết trực tiếp ký hiệu toán học Unicode đẹp mắt (x², √x, Δ, ≤, ≥, ⇒, π). ' +
+      chosenMode.instruction;
+
+    const userPrompt = [
+      `Câu hỏi: ${question_content}`,
+      optionsText ? `Các lựa chọn:\n${optionsText}` : '',
+      correct_option ? `Đáp án đúng: ${correct_option}` : '',
+      selected_option ? `Học sinh đã chọn: ${selected_option}` : '',
+      existing_explanation ? `Gợi ý gốc từ giáo viên: ${existing_explanation}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const llmResult = await callEduTestLLM({ systemPrompt, userPrompt, temperature: 0.4 });
+
+    let explanation = llmResult?.text;
+    let usedModel = llmResult?.model || 'fallback-tutor';
+
+    if (!explanation) {
+      if (mode === 'step_by_step') {
+        explanation =
+          `Bước 1: Đọc kỹ yêu cầu câu hỏi và xác định dữ kiện chính.\n` +
+          `Bước 2: So sánh với kiến thức trọng tâm${existing_explanation ? ` (${existing_explanation})` : ''}.\n` +
+          `Bước 3: Đối chiếu các phương án và chọn đáp án đúng là ${correct_option || 'đáp án được đánh dấu xanh'}.`;
+      } else if (mode === 'detailed') {
+        explanation =
+          `Đáp án chính xác là ${correct_option || 'phương án đúng'}. ` +
+          `${existing_explanation || 'Hãy xem lại định nghĩa và công thức liên quan đến chủ đề câu hỏi này để tránh nhầm lẫn với các phương án nhiễu.'}` +
+          (selected_option && selected_option !== correct_option
+            ? `\nLưu ý: Bạn đã chọn ${selected_option}, hãy so sánh kỹ điều kiện đề bài để rút kinh nghiệm cho lần sau.`
+            : '');
+      } else {
+        explanation =
+          existing_explanation ||
+          `Đáp án đúng là ${correct_option || 'phương án được đánh dấu'}. Hãy ghi nhớ quy tắc cốt lõi của dạng bài này để xử lý nhanh hơn.`;
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: `AI đã tạo ${chosenMode.label}`,
+      data: {
+        mode,
+        mode_label: chosenMode.label,
+        explanation,
+        model: usedModel
+      },
+      errors: null,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error('[explainQuestionAI]', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Lỗi khi tạo giải thích AI',
+      data: null,
+      errors: error.message
+    });
+  }
+};
+
+/**
+ * POST /api/v1/chat/study-roadmap
+ * AI phân tích lỗ hổng kiến thức & tạo lộ trình ôn tập cá nhân hóa cho học sinh
+ */
+const generateStudyRoadmapAI = async (req, res) => {
+  try {
+    const studentId = req.user.id;
+    const classId = req.user.class_id;
+
+    const [dashboard, recovery] = await Promise.all([
+      StudentService.getStudentDashboard(studentId, classId),
+      StudentService.getRecoveryQuestions(studentId)
+    ]);
+
+    const weakTopics = dashboard.weak_topics || [];
+    const pendingMistakes = (recovery.questions || []).filter((q) => !q.is_recovered);
+
+    // Deterministic smart fallback roadmap built from real student DB data
+    const buildFallbackRoadmap = () => {
+      const steps = [];
+      if (pendingMistakes.length > 0) {
+        steps.push({
+          step: 1,
+          title: `Ôn tập & sửa dứt điểm ${pendingMistakes.length} câu từng làm sai`,
+          topic: weakTopics[0]?.topic || 'Phục hồi kiến thức',
+          difficulty: 'nhan_biet',
+          recommended_questions: Math.min(pendingMistakes.length, 10),
+          action_type: 'recovery',
+          goal: 'Nắm vững lại các lỗi sai gần nhất để không lặp lại trong bài kiểm tra tới.'
+        });
+      }
+      weakTopics.slice(0, 3).forEach((wt, idx) => {
+        const diff = wt.accuracy < 45 ? 'nhan_biet' : wt.accuracy < 70 ? 'thong_hieu' : 'van_dung';
+        steps.push({
+          step: steps.length + 1,
+          title: `Củng cố chủ đề: ${wt.topic}`,
+          topic: wt.topic,
+          difficulty: diff,
+          recommended_questions: 5 + idx * 2,
+          action_type: 'practice',
+          goal: `Tỷ lệ đúng hiện tại là ${wt.accuracy}% (${wt.correct}/${wt.total}). Mục tiêu nâng lên trên 80%.`
+        });
+      });
+      if (steps.length === 0) {
+        steps.push(
+          {
+            step: 1,
+            title: 'Khởi động ôn tập mức Thông hiểu',
+            topic: 'all',
+            difficulty: 'thong_hieu',
+            recommended_questions: 5,
+            action_type: 'practice',
+            goal: 'Hệ thống hóa kiến thức nền tảng và làm quen nhịp độ làm bài.'
+          },
+          {
+            step: 2,
+            title: 'Thử sức câu hỏi Vận dụng',
+            topic: 'all',
+            difficulty: 'van_dung',
+            recommended_questions: 5,
+            action_type: 'practice',
+            goal: 'Nâng cao kỹ năng phân tích và đạt mục tiêu trên 8.5 điểm.'
+          }
+        );
+      }
+      return {
+        summary:
+          dashboard.overview.completed_exams > 0
+            ? `Điểm trung bình hiện tại của bạn là ${dashboard.overview.average_score}/10 (tỷ lệ đúng ${dashboard.overview.accuracy_rate}%). ` +
+              (weakTopics.length > 0
+                ? `Bạn cần ưu tiên củng cố ${weakTopics.length} chủ đề còn yếu, đặc biệt là "${weakTopics[0].topic}".`
+                : 'Kết quả hiện tại rất ổn định! Hãy luyện thêm các câu mức Vận dụng để bứt phá điểm 9–10.')
+            : 'Bạn chưa có nhiều bài làm. Hãy bắt đầu với bài luyện tập tổng hợp để hệ thống đo lường điểm mạnh và điểm yếu của bạn!',
+        weak_areas: weakTopics.slice(0, 4).map((w) => ({
+          topic: w.topic,
+          accuracy: w.accuracy,
+          wrong_count: w.wrong,
+          advice: w.accuracy < 50 ? 'Cần ôn lại lý thuyết cơ bản trước khi làm bài tập.' : 'Nên luyện thêm 5–10 câu trắc nghiệm mức Thông hiểu.'
+        })),
+        roadmap_steps: steps
+      };
+    };
+
+    const fallback = buildFallbackRoadmap();
+
+    const systemPrompt =
+      'Bạn là chuyên gia cố vấn học tập AI của nền tảng EduTest. ' +
+      'Hãy phân tích dữ liệu học tập của học sinh và TRẢ VỀ DUY NHẤT một JSON hợp lệ (không bọc markdown ```json, không giải thích thừa) theo cấu trúc:\n' +
+      '{"summary":"Nhận xét tổng quan 2-3 câu","weak_areas":[{"topic":"Tên chủ đề","accuracy":50,"wrong_count":2,"advice":"Lời khuyên ngắn"}],"roadmap_steps":[{"step":1,"title":"Tiêu đề bước ôn","topic":"Tên chủ đề hoặc all","difficulty":"nhan_biet|thong_hieu|van_dung|van_dung_cao","recommended_questions":5,"action_type":"recovery|practice","goal":"Mục tiêu cụ thể"}]}';
+
+    const userPrompt = JSON.stringify({
+      student_name: dashboard.student.full_name,
+      overview: dashboard.overview,
+      weak_topics: weakTopics.slice(0, 5),
+      pending_mistakes_count: pendingMistakes.length,
+      sample_wrong_questions: pendingMistakes.slice(0, 5).map((q) => q.content)
+    });
+
+    const llmResult = await callEduTestLLM({ systemPrompt, userPrompt, temperature: 0.4 });
+    let roadmap = fallback;
+    let usedModel = 'smart-analyzer';
+
+    if (llmResult?.text) {
+      try {
+        const cleaned = llmResult.text.replace(/```json|```/gi, '').trim();
+        const jsonStart = cleaned.indexOf('{');
+        const jsonEnd = cleaned.lastIndexOf('}');
+        if (jsonStart !== -1 && jsonEnd > jsonStart) {
+          const parsed = JSON.parse(cleaned.slice(jsonStart, jsonEnd + 1));
+          if (parsed && typeof parsed.summary === 'string' && Array.isArray(parsed.roadmap_steps) && parsed.roadmap_steps.length > 0) {
+            roadmap = {
+              summary: parsed.summary,
+              weak_areas: Array.isArray(parsed.weak_areas) ? parsed.weak_areas : fallback.weak_areas,
+              roadmap_steps: parsed.roadmap_steps
+            };
+            usedModel = llmResult.model;
+          }
+        }
+      } catch (parseErr) {
+        // Use clean fallback if LLM returned non-JSON
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: 'AI đã phân tích lỗ hổng kiến thức và tạo lộ trình ôn tập',
+      data: {
+        ...roadmap,
+        model: usedModel,
+        generated_at: new Date().toISOString()
+      },
+      errors: null,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error('[generateStudyRoadmapAI]', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Lỗi khi tạo lộ trình ôn tập AI',
+      data: null,
+      errors: error.message
+    });
+  }
+};
+
+module.exports = { chatAI, explainQuestionAI, generateStudyRoadmapAI };

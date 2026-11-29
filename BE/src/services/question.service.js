@@ -5,7 +5,7 @@ class QuestionService {
   /**
    * Lấy danh sách câu hỏi trong ngân hàng câu hỏi
    */
-  static async getAllQuestions({ subjectId = null, search = '', examId = null }) {
+  static async getAllQuestions({ subjectId = null, search = '', examId = null, topic = '', difficulty = '' }) {
     const where = {};
 
     if (subjectId) {
@@ -16,8 +16,19 @@ class QuestionService {
       where.exam_id = examId;
     }
 
+    if (topic && topic.trim()) {
+      where.topic = { [Op.like]: `%${topic.trim()}%` };
+    }
+
+    if (difficulty && ['nhan_biet', 'thong_hieu', 'van_dung', 'van_dung_cao'].includes(difficulty)) {
+      where.difficulty = difficulty;
+    }
+
     if (search) {
-      where.content = { [Op.like]: `%${search}%` };
+      where[Op.or] = [
+        { content: { [Op.like]: `%${search}%` } },
+        { topic: { [Op.like]: `%${search}%` } }
+      ];
     }
 
     const questions = await Question.findAll({
@@ -49,12 +60,64 @@ class QuestionService {
   }
 
   /**
+   * Lấy metadata (chủ đề, mức độ khó, thống kê số lượng) cho Bộ lọc & Tạo đề theo ma trận
+   */
+  static async getQuestionMeta({ subjectId = null } = {}) {
+    const where = {};
+    if (subjectId) where.subject_id = Number(subjectId);
+
+    const rows = await Question.findAll({
+      where,
+      attributes: ['id', 'subject_id', 'topic', 'difficulty'],
+      include: [{ model: Subject, as: 'subject', attributes: ['id', 'name', 'code', 'color'] }]
+    });
+
+    const topicsSet = new Set();
+    const byDifficulty = { nhan_biet: 0, thong_hieu: 0, van_dung: 0, van_dung_cao: 0 };
+    const topicMatrixMap = {};
+
+    rows.forEach((q) => {
+      const t = (q.topic || 'Chuyên đề Tổng hợp').trim();
+      const d = q.difficulty || 'thong_hieu';
+      topicsSet.add(t);
+      if (byDifficulty[d] !== undefined) byDifficulty[d] += 1;
+
+      const key = `${q.subject_id || 0}__${t}`;
+      if (!topicMatrixMap[key]) {
+        topicMatrixMap[key] = {
+          subject_id: q.subject_id || null,
+          subject_name: q.subject?.name || 'Tổng hợp',
+          topic: t,
+          total: 0,
+          nhan_biet: 0,
+          thong_hieu: 0,
+          van_dung: 0,
+          van_dung_cao: 0
+        };
+      }
+      topicMatrixMap[key].total += 1;
+      if (topicMatrixMap[key][d] !== undefined) {
+        topicMatrixMap[key][d] += 1;
+      }
+    });
+
+    return {
+      total_questions: rows.length,
+      topics: Array.from(topicsSet).sort(),
+      by_difficulty: byDifficulty,
+      topic_breakdown: Object.values(topicMatrixMap).sort((a, b) => b.total - a.total)
+    };
+  }
+
+  /**
    * Tạo câu hỏi mới trong ngân hàng câu hỏi
    */
   static async createQuestion(data) {
     const {
       subject_id,
       subject_name,
+      topic,
+      difficulty = 'thong_hieu',
       exam_id,
       content,
       image_url,
@@ -98,9 +161,15 @@ class QuestionService {
 
     const transaction = await sequelize.transaction();
     try {
+      const validDiff = ['nhan_biet', 'thong_hieu', 'van_dung', 'van_dung_cao'].includes(difficulty)
+        ? difficulty
+        : 'thong_hieu';
+
       const createdQuestion = await Question.create({
         exam_id: resolvedExamId,
         subject_id: resolvedSubjectId || null,
+        topic: topic && topic.trim() ? topic.trim() : null,
+        difficulty: validDiff,
         content: content.trim(),
         image_url: image_url ? image_url.trim() : null,
         question_type: question_type || 'single_choice',
@@ -157,6 +226,8 @@ class QuestionService {
     const {
       subject_id,
       subject_name,
+      topic,
+      difficulty,
       content,
       image_url,
       explanation,
@@ -174,6 +245,10 @@ class QuestionService {
     try {
       await question.update({
         subject_id: resolvedSubjectId || question.subject_id,
+        topic: topic !== undefined ? (topic ? topic.trim() : null) : question.topic,
+        difficulty: difficulty && ['nhan_biet', 'thong_hieu', 'van_dung', 'van_dung_cao'].includes(difficulty)
+          ? difficulty
+          : question.difficulty,
         content: content ? content.trim() : question.content,
         image_url: image_url !== undefined ? (image_url ? image_url.trim() : null) : question.image_url,
         explanation: explanation !== undefined ? (explanation ? explanation.trim() : null) : question.explanation,

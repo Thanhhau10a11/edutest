@@ -36,11 +36,27 @@ import {
   BrainCircuit,
   ShieldCheck,
   ArrowLeft,
-  LogOut
+  LogOut,
+  ChevronUp,
+  ChevronDown,
+  ChevronRight,
+  PanelTopClose,
+  PanelTopOpen,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Menu,
+  MoreHorizontal,
+  Flag,
+  LayoutDashboard,
+  Target,
+  Award,
+  TrendingUp,
+  Wand2
 } from 'lucide-react'
 import { api, getDeviceId, getDeviceName } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { BackgroundMusicToggle } from '@/components/BackgroundMusicToggle'
 import { cleanMathText } from '@/lib/math-format'
 import { getSocket, joinStudentChannel, emitStudentCheatWarning, TeacherBroadcastPayload } from '@/lib/socket'
 
@@ -66,15 +82,34 @@ interface ExamCardItem {
 export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
   const router = useRouter()
   const { user, refreshUserData, logout } = useAuth()
-  const [activeTab, setActiveTab] = useState<'exams' | 'testing' | 'recovery' | 'history' | 'wallet'>('exams')
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'exams' | 'practice' | 'testing' | 'recovery' | 'history' | 'wallet'>('dashboard')
   const [availableExams, setAvailableExams] = useState<ExamCardItem[]>([])
   const [isLoadingExams, setIsLoadingExams] = useState(false)
+
+  // Student Personal Dashboard State
+  const [dashboardData, setDashboardData] = useState<any>(null)
+  const [isLoadingDashboard, setIsLoadingDashboard] = useState(false)
+
+  // Topic & Difficulty Custom Practice State
+  const [practiceOptions, setPracticeOptions] = useState<any>(null)
+  const [practiceSubjectId, setPracticeSubjectId] = useState<string>('all')
+  const [practiceTopic, setPracticeTopic] = useState<string>('all')
+  const [practiceDifficulty, setPracticeDifficulty] = useState<string>('all')
+  const [practiceCount, setPracticeCount] = useState<number>(5)
+  const [isCustomPracticeSession, setIsCustomPracticeSession] = useState(false)
+  const [isGeneratingPractice, setIsGeneratingPractice] = useState(false)
+
+  // AI Study Roadmap & 3-Mode AI Explain State
+  const [aiRoadmap, setAiRoadmap] = useState<any>(null)
+  const [isLoadingRoadmap, setIsLoadingRoadmap] = useState(false)
+  const [aiExplanations, setAiExplanations] = useState<Record<number, { loading?: boolean; mode?: string; modeLabel?: string; text?: string }>>({})
 
   // Test Taking State
   const [currentExam, setCurrentExam] = useState<any>(null)
   const [questions, setQuestions] = useState<any[]>([])
   const [currentQIndex, setCurrentQIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<number, number>>({})
+  const [flaggedQuestions, setFlaggedQuestions] = useState<Record<number, boolean>>({})
   const [remainingSeconds, setRemainingSeconds] = useState(900)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submissionResult, setSubmissionResult] = useState<any>(null)
@@ -106,6 +141,167 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
   const [showBroadcastDrawer, setShowBroadcastDrawer] = useState(false)
   const [unreadBroadcastCount, setUnreadBroadcastCount] = useState(0)
   const [tabSwitchWarnings, setTabSwitchWarnings] = useState(0)
+
+  // Collapsible Student Sidebar & Exam Header State (persist in localStorage)
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false)
+  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    if (localStorage.getItem('edutest_student_sidebar_collapsed') === 'true') {
+      setIsSidebarCollapsed(true)
+    }
+    if (localStorage.getItem('edutest_student_header_collapsed') === 'true') {
+      setIsHeaderCollapsed(true)
+    }
+  }, [])
+
+  const toggleSidebarCollapsed = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('edutest_student_sidebar_collapsed', String(next))
+      }
+      return next
+    })
+  }
+
+  const toggleHeaderCollapsed = () => {
+    setIsHeaderCollapsed((prev) => {
+      const next = !prev
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('edutest_student_header_collapsed', String(next))
+      }
+      return next
+    })
+  }
+
+  const studentTabLabel =
+    activeTab === 'dashboard'
+      ? 'Tổng quan học tập'
+      : activeTab === 'exams'
+      ? 'Đề thi & Luyện tập'
+      : activeTab === 'practice'
+      ? 'Luyện tập chủ đề'
+      : activeTab === 'recovery'
+      ? 'Phục hồi kiến thức'
+      : activeTab === 'history'
+      ? 'Lịch sử làm bài'
+      : activeTab === 'wallet'
+      ? 'Ví thưởng & Xu'
+      : 'Phòng thi trực tuyến'
+
+  const fetchDashboard = async () => {
+    setIsLoadingDashboard(true)
+    try {
+      const res = await api.student.getDashboard()
+      if (res.data) setDashboardData(res.data)
+    } catch {}
+    finally {
+      setIsLoadingDashboard(false)
+    }
+  }
+
+  const fetchPracticeOptions = async () => {
+    try {
+      const res = await api.student.getPracticeOptions()
+      if (res.data) setPracticeOptions(res.data)
+    } catch {}
+  }
+
+  const handleGenerateAiRoadmap = async () => {
+    setIsLoadingRoadmap(true)
+    try {
+      const res = await api.chat.getStudyRoadmap()
+      if (res.data) setAiRoadmap(res.data)
+    } catch (err: any) {
+      alert(err.message || 'Không thể tạo lộ trình ôn tập AI lúc này')
+    } finally {
+      setIsLoadingRoadmap(false)
+    }
+  }
+
+  const handleExplainQuestionWithAI = async (resItem: any, mode: 'short' | 'detailed' | 'step_by_step') => {
+    const qId = Number(resItem.question_id)
+    setAiExplanations((prev) => ({
+      ...prev,
+      [qId]: { ...prev[qId], loading: true, mode }
+    }))
+    try {
+      const rightOpt = (resItem.options || []).find((o: any) => o.id === resItem.correct_option_id)
+      const chosenOpt = (resItem.options || []).find((o: any) => o.id === resItem.selected_option_id)
+      const resp = await api.chat.explainQuestion({
+        question_content: resItem.content,
+        options: resItem.options || [],
+        correct_option: rightOpt ? `${rightOpt.option_key}. ${rightOpt.content}` : '',
+        selected_option: chosenOpt ? `${chosenOpt.option_key}. ${chosenOpt.content}` : '',
+        existing_explanation: resItem.explanation || '',
+        mode
+      })
+      setAiExplanations((prev) => ({
+        ...prev,
+        [qId]: {
+          loading: false,
+          mode,
+          modeLabel: resp.data?.mode_label || mode,
+          text: resp.data?.explanation || 'Không có lời giải.'
+        }
+      }))
+    } catch (err: any) {
+      setAiExplanations((prev) => ({
+        ...prev,
+        [qId]: { loading: false, mode, text: err.message || 'Lỗi kết nối AI' }
+      }))
+    }
+  }
+
+  const handleStartCustomPractice = async (overrides?: { subject_id?: string; topic?: string; difficulty?: string; count?: number }) => {
+    setIsGeneratingPractice(true)
+    try {
+      const res = await api.student.generatePractice({
+        subject_id: overrides?.subject_id ?? practiceSubjectId,
+        topic: overrides?.topic ?? practiceTopic,
+        difficulty: overrides?.difficulty ?? practiceDifficulty,
+        count: overrides?.count ?? practiceCount
+      })
+      if (res.data?.questions?.length > 0) {
+        setIsRecoverySession(false)
+        setIsCustomPracticeSession(true)
+        setFlaggedQuestions({})
+        setCurrentExam({
+          id: 88888,
+          code: 'LUYEN_TAP_CHU_DE',
+          title: res.data.title || 'Luyện tập theo chủ đề',
+          duration_minutes: res.data.duration_minutes || 15,
+          total_questions: res.data.total_questions,
+          variant_code: 'MĐ-LUYỆN TẬP'
+        })
+        setQuestions(res.data.questions)
+        setAnswers({})
+        setCurrentQIndex(0)
+        setRemainingSeconds((res.data.duration_minutes || 15) * 60)
+        window.history.pushState({ mode: 'testing' }, '')
+        setActiveTab('testing')
+      }
+    } catch (err: any) {
+      alert(err.message || 'Không tìm thấy câu hỏi phù hợp để tạo bài luyện tập')
+    } finally {
+      setIsGeneratingPractice(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchDashboard()
+    fetchPracticeOptions()
+  }, [])
+
+  const studentInitials = (user?.full_name || 'HS')
+    .trim()
+    .split(/\s+/)
+    .slice(-2)
+    .map((w) => w[0]?.toUpperCase() || '')
+    .join('') || 'HS'
 
   // Client-side fallback shuffle helper (in case backend did not already shuffle)
   const ensureShuffledQuestions = (rawQuestions: any[], seedValue: number) => {
@@ -448,6 +644,8 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
     const shuffledRecoveryQuestions = ensureShuffledQuestions(normalized, seedVal)
 
     setIsRecoverySession(true)
+    setIsCustomPracticeSession(false)
+    setFlaggedQuestions({})
     setCurrentExam({
       id: 99999,
       code: 'PHUC_HOI_KIEN_THUC',
@@ -479,6 +677,8 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
     try {
       const res = isRecoverySession
         ? await api.student.submitRecoveryPractice({ answers: formattedAnswers })
+        : isCustomPracticeSession
+        ? await api.student.submitPractice({ title: currentExam.title, answers: formattedAnswers })
         : await api.student.submitExam(currentExam.id, { answers: formattedAnswers })
 
       if (res.data) {
@@ -534,148 +734,321 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
   const activeQ = questions[currentQIndex]
 
   return (
-    <main className="exam-shell">
-      {/* Topbar */}
-      <header className="exam-topbar">
-        <div className="brand">
-          <div className="brand-mark"><Sparkles size={17} /></div>
-          <span>Edu<span className="brand-accent">Test</span></span>
-        </div>
+    <main className={activeTab === 'testing' ? 'exam-shell' : 'app-shell'}>
+      {/* Vertical Collapsible Sidebar (shown outside full-screen exam testing mode) */}
+      {activeTab !== 'testing' && (
+        <>
+          {isMobileSidebarOpen && (
+            <div
+              className="sidebar-mobile-backdrop"
+              onClick={() => setIsMobileSidebarOpen(false)}
+            />
+          )}
 
-        {activeTab !== 'testing' && (
-          <nav
-            className="student-top-nav"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              marginLeft: 16,
-              overflowX: 'auto',
-              scrollbarWidth: 'none',
-              msOverflowStyle: 'none',
-              flexShrink: 1,
-              minWidth: 0
-            }}
-            aria-label="Điều hướng học sinh"
-          >
-            <button
-              onClick={() => setActiveTab('exams')}
-              className="student-nav-btn"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 7,
-                padding: '7px 13px',
-                borderRadius: 8,
-                border: 0,
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: 'pointer',
-                background: activeTab === 'exams' ? 'rgba(139,124,246,0.18)' : 'transparent',
-                color: activeTab === 'exams' ? '#a78bfa' : 'var(--muted)',
-                transition: 'all 0.15s ease',
-                whiteSpace: 'nowrap',
-                flexShrink: 0
-              }}
-            >
-              <BookOpen size={15} />
-              Đề thi & Luyện tập
-            </button>
+          <aside className={`sidebar ${isSidebarCollapsed ? 'collapsed' : ''} ${isMobileSidebarOpen ? 'mobile-open' : ''}`}>
+            <div className="sidebar-brand-row">
+              <div className="brand">
+                <div className="brand-mark"><Sparkles size={17} /></div>
+                {!isSidebarCollapsed && <span>Edu<span className="brand-accent">Test</span></span>}
+              </div>
+              <button
+                type="button"
+                className="sidebar-collapse-btn desktop-only"
+                onClick={toggleSidebarCollapsed}
+                title={isSidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+                aria-label={isSidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+              >
+                {isSidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+              </button>
+              <button
+                type="button"
+                className="sidebar-collapse-btn mobile-only"
+                onClick={() => setIsMobileSidebarOpen(false)}
+                title="Đóng menu"
+                aria-label="Đóng menu"
+              >
+                <X size={16} />
+              </button>
+            </div>
 
-            <button
-              onClick={() => {
-                setActiveTab('recovery')
-                fetchRecoveryQuestions()
-              }}
-              className="student-nav-btn"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 7,
-                padding: '7px 13px',
-                borderRadius: 8,
-                border: 0,
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: 'pointer',
-                background: activeTab === 'recovery' ? 'rgba(49,213,160,0.18)' : 'transparent',
-                color: activeTab === 'recovery' ? '#31d5a0' : 'var(--muted)',
-                transition: 'all 0.15s ease',
-                whiteSpace: 'nowrap',
-                flexShrink: 0
-              }}
-            >
-              <BrainCircuit size={15} />
-              Phục hồi kiến thức
-              {(recoveryData?.summary?.pending_recovery_count ?? 0) > 0 && (
-                <span
-                  style={{
-                    padding: '1px 6px',
-                    borderRadius: 99,
-                    fontSize: 10,
-                    fontWeight: 800,
-                    background: '#ef5f70',
-                    color: '#fff',
-                    whiteSpace: 'nowrap'
-                  }}
-                >
-                  {recoveryData.summary.pending_recovery_count} câu sai
-                </span>
+            <div className="workspace" title={`${user?.full_name || 'Học sinh'} · Mã: ${user?.code || 'HS001'}`}>
+              <div className="workspace-avatar">{studentInitials}</div>
+              {!isSidebarCollapsed && (
+                <>
+                  <div>
+                    <strong>{user?.full_name || 'Học sinh EduTest'}</strong>
+                    <span>Mã: {user?.code || 'HS001'} · Học sinh</span>
+                  </div>
+                  <ChevronDown size={15} />
+                </>
               )}
-            </button>
+            </div>
 
-            <button
-              onClick={() => setActiveTab('history')}
-              className="student-nav-btn"
+            <nav className="side-nav" aria-label="Điều hướng học sinh">
+              <span className="nav-caption">{isSidebarCollapsed ? '' : 'HỌC TẬP'}</span>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('dashboard')
+                  fetchDashboard()
+                  setIsMobileSidebarOpen(false)
+                }}
+                className={`nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
+                title={isSidebarCollapsed ? 'Tổng quan học tập' : undefined}
+              >
+                <LayoutDashboard size={17} className="nav-item-icon" />
+                {!isSidebarCollapsed && <span className="nav-item-label">Tổng quan học tập</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('exams')
+                  setIsMobileSidebarOpen(false)
+                }}
+                className={`nav-item ${activeTab === 'exams' ? 'active' : ''}`}
+                title={isSidebarCollapsed ? 'Đề thi & Luyện tập' : undefined}
+              >
+                <BookOpen size={17} className="nav-item-icon" />
+                {!isSidebarCollapsed && <span className="nav-item-label">Đề thi & Luyện tập</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('practice')
+                  fetchPracticeOptions()
+                  setIsMobileSidebarOpen(false)
+                }}
+                className={`nav-item ${activeTab === 'practice' ? 'active' : ''}`}
+                title={isSidebarCollapsed ? 'Luyện tập chủ đề' : undefined}
+              >
+                <Target size={17} className="nav-item-icon" />
+                {!isSidebarCollapsed && <span className="nav-item-label">Luyện tập chủ đề</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('recovery')
+                  fetchRecoveryQuestions()
+                  setIsMobileSidebarOpen(false)
+                }}
+                className={`nav-item ${activeTab === 'recovery' ? 'active' : ''}`}
+                title={isSidebarCollapsed ? 'Phục hồi kiến thức' : undefined}
+              >
+                <BrainCircuit size={17} className="nav-item-icon" />
+                {!isSidebarCollapsed && <span className="nav-item-label">Phục hồi kiến thức</span>}
+                {(recoveryData?.summary?.pending_recovery_count ?? 0) > 0 && (
+                  isSidebarCollapsed ? (
+                    <b className="live-mini" />
+                  ) : (
+                    <span
+                      style={{
+                        marginLeft: 'auto',
+                        padding: '1px 6px',
+                        borderRadius: 99,
+                        fontSize: 10,
+                        fontWeight: 800,
+                        background: '#ef5f70',
+                        color: '#fff',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {recoveryData.summary.pending_recovery_count} câu sai
+                    </span>
+                  )
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('history')
+                  setIsMobileSidebarOpen(false)
+                }}
+                className={`nav-item ${activeTab === 'history' ? 'active' : ''}`}
+                title={isSidebarCollapsed ? 'Lịch sử làm bài' : undefined}
+              >
+                <History size={17} className="nav-item-icon" />
+                {!isSidebarCollapsed && <span className="nav-item-label">Lịch sử làm bài</span>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('wallet')
+                  setIsMobileSidebarOpen(false)
+                }}
+                className={`nav-item ${activeTab === 'wallet' ? 'active' : ''}`}
+                title={isSidebarCollapsed ? 'Ví thưởng & Xu' : undefined}
+              >
+                <Coins size={17} className="nav-item-icon" />
+                {!isSidebarCollapsed && <span className="nav-item-label">Ví thưởng & Xu</span>}
+              </button>
+
+              <span className="nav-caption space-top">{isSidebarCollapsed ? '' : 'TIỆN ÍCH'}</span>
+
+              <button
+                type="button"
+                className="nav-item"
+                onClick={() => {
+                  setShowBroadcastDrawer((prev) => !prev)
+                  setUnreadBroadcastCount(0)
+                  setIsMobileSidebarOpen(false)
+                }}
+                title={isSidebarCollapsed ? 'Thông báo từ Giáo viên' : undefined}
+              >
+                <Bell size={17} className="nav-item-icon" />
+                {!isSidebarCollapsed && <span className="nav-item-label">Thông báo GV</span>}
+                {unreadBroadcastCount > 0 && (
+                  isSidebarCollapsed ? (
+                    <b className="live-mini" style={{ background: '#f5ad52', boxShadow: '0 0 8px #f5ad52' }} />
+                  ) : (
+                    <span
+                      style={{
+                        marginLeft: 'auto',
+                        padding: '1px 6px',
+                        borderRadius: 99,
+                        fontSize: 10,
+                        fontWeight: 800,
+                        background: '#f5ad52',
+                        color: '#0b0f1b'
+                      }}
+                    >
+                      {unreadBroadcastCount}
+                    </span>
+                  )
+                )}
+              </button>
+
+              <button
+                type="button"
+                className="nav-item"
+                onClick={() => {
+                  setIsMobileSidebarOpen(false)
+                  if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('edutest:open-chatbox'))
+                  }
+                }}
+                style={{ color: 'var(--violet)', fontWeight: 600 }}
+                title={isSidebarCollapsed ? 'Trợ lý AI Chatbox' : undefined}
+              >
+                <Sparkles size={17} className="nav-item-icon" />
+                {!isSidebarCollapsed && <span className="nav-item-label">Trợ lý AI Chatbox</span>}
+                <b className="live-mini" style={{ background: '#34d399', boxShadow: '0 0 8px #34d399' }} />
+              </button>
+            </nav>
+
+            <div className="sidebar-bottom">
+              {onBack && (
+                <button
+                  type="button"
+                  className="nav-item"
+                  onClick={onBack}
+                  title={isSidebarCollapsed ? 'Quay lại' : undefined}
+                >
+                  <ArrowLeft size={17} className="nav-item-icon" />
+                  {!isSidebarCollapsed && <span className="nav-item-label">Quay lại</span>}
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="nav-item"
+                onClick={() => { logout(); router.push('/login') }}
+                title={isSidebarCollapsed ? 'Đăng xuất' : undefined}
+              >
+                <LogOut size={17} className="nav-item-icon" />
+                {!isSidebarCollapsed && <span className="nav-item-label">Đăng xuất</span>}
+              </button>
+
+              <div className="profile" title={`${user?.full_name || 'Học sinh'} (${user?.code || 'HS001'})`}>
+                <div className="profile-avatar" style={{ background: '#1e3a4c', display: 'grid', placeItems: 'center', color: '#31d5a0', fontSize: 11, fontWeight: 700 }}>
+                  {studentInitials}
+                </div>
+                {!isSidebarCollapsed && (
+                  <>
+                    <div>
+                      <strong>{user?.full_name || 'Học sinh'}</strong>
+                      <span>{user?.code || 'HS001'}</span>
+                    </div>
+                    <MoreHorizontal size={17} />
+                  </>
+                )}
+              </div>
+            </div>
+          </aside>
+        </>
+      )}
+
+      <section className="main-content">
+        {/* Floating Re-open Pill when Exam Header is Collapsed (in testing mode) */}
+        {activeTab === 'testing' && isHeaderCollapsed && (
+          <div className="student-header-expand-bar">
+            <span
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 7,
-                padding: '7px 13px',
-                borderRadius: 8,
-                border: 0,
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: 'pointer',
-                background: activeTab === 'history' ? 'rgba(139,124,246,0.18)' : 'transparent',
-                color: activeTab === 'history' ? '#a78bfa' : 'var(--muted)',
-                transition: 'all 0.15s ease',
-                whiteSpace: 'nowrap',
-                flexShrink: 0
+                gap: 5,
+                fontSize: 12,
+                fontWeight: 700,
+                color: remainingSeconds < 180 ? '#ef5f70' : '#f7bd69',
+                paddingRight: 8,
+                borderRight: '1px solid var(--line)'
               }}
             >
-              <History size={15} />
-              Lịch sử làm bài
-            </button>
-
-            <button
-              onClick={() => setActiveTab('wallet')}
-              className="student-nav-btn"
+              <Clock3 size={14} />
+              {formatTimer(remainingSeconds)}
+            </span>
+            <span
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 7,
-                padding: '7px 13px',
-                borderRadius: 8,
-                border: 0,
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: 'pointer',
-                background: activeTab === 'wallet' ? 'rgba(139,124,246,0.18)' : 'transparent',
-                color: activeTab === 'wallet' ? '#a78bfa' : 'var(--muted)',
-                transition: 'all 0.15s ease',
-                whiteSpace: 'nowrap',
-                flexShrink: 0
+                fontSize: 11.5,
+                fontWeight: 700,
+                color: '#a78bfa',
+                paddingRight: 8,
+                borderRight: '1px solid var(--line)'
               }}
             >
-              <Coins size={15} />
-              Ví thưởng & Xu
+              {Object.keys(answers).length}/{questions.length} câu
+            </span>
+            {unreadBroadcastCount > 0 && (
+              <span
+                style={{
+                  padding: '1px 7px',
+                  borderRadius: 99,
+                  fontSize: 10.5,
+                  fontWeight: 800,
+                  background: '#ef5f70',
+                  color: '#fff'
+                }}
+              >
+                {unreadBroadcastCount} thông báo
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleHeaderCollapsed}
+              className="student-header-expand-btn"
+              title="Mở thanh phòng thi"
+              aria-label="Mở thanh phòng thi"
+            >
+              <PanelTopOpen size={14} />
+              <span>Mở thanh thi</span>
+              <ChevronDown size={14} />
             </button>
-          </nav>
+          </div>
         )}
 
+        {/* Topbar */}
         {activeTab === 'testing' ? (
-          <>
+          <header className={`exam-topbar ${isHeaderCollapsed ? 'collapsed' : ''}`}>
+            <div className="brand">
+              <div className="brand-mark"><Sparkles size={17} /></div>
+              <span>Edu<span className="brand-accent">Test</span></span>
+            </div>
+
             <div className="exam-title">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <strong>{currentExam?.title || 'Phòng thi trực tuyến'}</strong>
@@ -698,10 +1071,11 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                   {currentExam?.variant_code || 'MĐ-Ngẫu nhiên'} · Đảo câu & A-B-C-D
                 </span>
               </div>
-              <span>Học sinh: {user?.full_name || 'Nguyễn Văn An'} · Lớp 10A1</span>
+              <span>Học sinh: {user?.full_name || 'Nguyễn Văn An'} · {user?.code || 'HS001'}</span>
             </div>
 
             <div className="exam-tools">
+              <BackgroundMusicToggle compact />
               <ThemeToggle compact />
               <button
                 type="button"
@@ -764,147 +1138,135 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
               >
                 Thoát
               </button>
-            </div>
-          </>
-        ) : (
-          <div className="student-top-actions" style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexShrink: 0 }}>
-            <ThemeToggle />
 
-            {/* Live Teacher Broadcast Bell */}
-            <button
-              type="button"
-              className="student-action-btn"
-              onClick={() => {
-                setShowBroadcastDrawer((prev) => !prev)
-                setUnreadBroadcastCount(0)
-              }}
-              style={{
-                position: 'relative',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '7px 11px',
-                borderRadius: 10,
-                background: unreadBroadcastCount > 0 ? 'rgba(245,173,82,0.16)' : 'rgba(255,255,255,0.035)',
-                border: `1px solid ${unreadBroadcastCount > 0 ? 'rgba(245,173,82,0.45)' : 'var(--line)'}`,
-                color: unreadBroadcastCount > 0 ? '#f5ad52' : '#d0d5e2',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                flexShrink: 0
-              }}
-              title="Kênh thông báo & cảnh báo trực tiếp từ Giáo viên"
-            >
-              <Bell size={15} />
-              <span className="student-btn-label">Thông báo</span>
-              {broadcasts.length > 0 && (
-                <span
-                  style={{
-                    padding: '1px 6px',
-                    borderRadius: 99,
-                    fontSize: 10,
-                    fontWeight: 700,
-                    background: unreadBroadcastCount > 0 ? '#ef5f70' : 'rgba(139,124,246,0.25)',
-                    color: '#fff',
-                    whiteSpace: 'nowrap'
-                  }}
-                >
-                  {unreadBroadcastCount > 0 ? unreadBroadcastCount : broadcasts.length}
-                </span>
-              )}
-            </button>
-
-            {/* Student Wallet Widget */}
-            <div
-              className="student-wallet-widget"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                background: 'rgba(255,255,255,0.035)',
-                border: '1px solid var(--line)',
-                borderRadius: 10,
-                padding: '6px 12px',
-                whiteSpace: 'nowrap',
-                flexShrink: 0
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#f5ad52', fontWeight: 700, fontSize: 12.5 }}>
-                <Coins size={15} />
-                <span>{user?.wallet_coins ?? walletData.balance?.wallet_coins ?? 0} xu</span>
-              </div>
-              <span className="wallet-divider" style={{ color: 'var(--line)', opacity: 0.6 }}>|</span>
-              <div className="wallet-points-part" style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#8b7cf6', fontWeight: 700, fontSize: 12.5 }}>
-                <Star size={15} />
-                <span>{user?.reward_points ?? walletData.balance?.reward_points ?? 0}đ</span>
-              </div>
-            </div>
-
-            {onBack && (
               <button
-                className="secondary-button student-action-btn"
-                onClick={onBack}
+                type="button"
+                className="student-header-collapse-btn"
+                onClick={toggleHeaderCollapsed}
+                title="Thu gọn thanh phòng thi cho gọn màn hình"
+                aria-label="Thu gọn thanh phòng thi"
+              >
+                <ChevronUp size={16} />
+              </button>
+            </div>
+          </header>
+        ) : (
+          <header className="topbar">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <button
+                type="button"
+                className="topbar-sidebar-toggle mobile-only"
+                onClick={() => setIsMobileSidebarOpen((prev) => !prev)}
+                title="Mở menu điều hướng"
+                aria-label="Mở menu điều hướng"
+              >
+                <Menu size={17} />
+              </button>
+              <div className="breadcrumb">
+                <span>Học sinh</span>
+                <ChevronRight size={14} />
+                <strong>{studentTabLabel}</strong>
+              </div>
+            </div>
+
+            <div className="top-actions">
+              <BackgroundMusicToggle />
+              <ThemeToggle />
+
+              {/* Live Teacher Broadcast Bell */}
+              <button
+                type="button"
+                className="student-action-btn"
+                onClick={() => {
+                  setShowBroadcastDrawer((prev) => !prev)
+                  setUnreadBroadcastCount(0)
+                }}
                 style={{
-                  display: 'flex',
+                  position: 'relative',
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 5,
-                  padding: '7px 11px',
-                  borderColor: 'rgba(139,124,246,0.3)',
-                  color: '#c4b5fd',
-                  fontWeight: 600,
+                  gap: 6,
+                  padding: '6px 11px',
+                  borderRadius: 9,
+                  background: unreadBroadcastCount > 0 ? 'rgba(245,173,82,0.16)' : 'rgba(255,255,255,0.035)',
+                  border: `1px solid ${unreadBroadcastCount > 0 ? 'rgba(245,173,82,0.45)' : 'var(--line)'}`,
+                  color: unreadBroadcastCount > 0 ? '#f5ad52' : '#d0d5e2',
                   fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
                   whiteSpace: 'nowrap',
                   flexShrink: 0
                 }}
-                title="Quay lại giao diện trước"
+                title="Kênh thông báo & cảnh báo trực tiếp từ Giáo viên"
               >
-                <ArrowLeft size={14} />
-                <span className="student-btn-label">Quay lại</span>
+                <Bell size={15} />
+                <span className="student-btn-label">Thông báo</span>
+                {broadcasts.length > 0 && (
+                  <span
+                    style={{
+                      padding: '1px 6px',
+                      borderRadius: 99,
+                      fontSize: 10,
+                      fontWeight: 700,
+                      background: unreadBroadcastCount > 0 ? '#ef5f70' : 'rgba(139,124,246,0.25)',
+                      color: '#fff',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {unreadBroadcastCount > 0 ? unreadBroadcastCount : broadcasts.length}
+                  </span>
+                )}
               </button>
-            )}
 
-            <button
-              className="secondary-button student-action-btn"
-              onClick={() => { logout(); router.push('/login') }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '7px 11px',
-                fontSize: 12,
-                whiteSpace: 'nowrap',
-                flexShrink: 0
-              }}
-              title="Đăng xuất"
-            >
-              <LogOut size={14} />
-              <span className="student-btn-label">Đăng xuất</span>
-            </button>
+              {/* Student Wallet Widget */}
+              <div
+                className="student-wallet-widget"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  background: 'rgba(255,255,255,0.035)',
+                  border: '1px solid var(--line)',
+                  borderRadius: 9,
+                  padding: '6px 11px',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#f5ad52', fontWeight: 700, fontSize: 12 }}>
+                  <Coins size={14} />
+                  <span>{user?.wallet_coins ?? walletData.balance?.wallet_coins ?? 0} xu</span>
+                </div>
+                <span className="wallet-divider" style={{ color: 'var(--line)', opacity: 0.6 }}>|</span>
+                <div className="wallet-points-part" style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#8b7cf6', fontWeight: 700, fontSize: 12 }}>
+                  <Star size={14} />
+                  <span>{user?.reward_points ?? walletData.balance?.reward_points ?? 0}đ</span>
+                </div>
+              </div>
 
-            <div
-              className="student-role-badge"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '5px 10px',
-                borderRadius: 8,
-                background: 'rgba(49,213,160,0.12)',
-                border: '1px solid rgba(49,213,160,0.3)',
-                color: '#31d5a0',
-                fontSize: 12,
-                fontWeight: 600,
-                whiteSpace: 'nowrap',
-                flexShrink: 0
-              }}
-            >
-              <BookOpen size={14} />
-              <span>Học sinh</span>
+              <div
+                className="student-role-badge"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '5px 10px',
+                  borderRadius: 8,
+                  background: 'rgba(49,213,160,0.12)',
+                  border: '1px solid rgba(49,213,160,0.3)',
+                  color: '#31d5a0',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0
+                }}
+              >
+                <BookOpen size={14} />
+                <span>Học sinh</span>
+              </div>
             </div>
-          </div>
+          </header>
         )}
-      </header>
 
       {/* REAL-TIME TEACHER BROADCAST ALERT BANNER / POPUP */}
       <AnimatePresence>
@@ -1118,6 +1480,372 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* VIEW 0: Personal Student Learning Dashboard + AI Study Roadmap */}
+      {activeTab === 'dashboard' && (
+        <section className="content-wrap" style={{ maxWidth: 1180, paddingTop: 34 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 14, marginBottom: 24 }}>
+            <div>
+              <div className="eyebrow"><Sparkles size={13} /> DASHBOARD HỌC TẬP CÁ NHÂN</div>
+              <h1 style={{ margin: '8px 0 4px', fontSize: 26, fontWeight: 800, color: '#fff' }}>
+                Xin chào, {user?.full_name || 'Học sinh'}!
+              </h1>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
+                Theo dõi điểm trung bình, thời gian làm bài, chủ đề cần ôn và lộ trình học tập thông minh cùng AI.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button className="secondary-button" onClick={() => setActiveTab('practice')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Target size={15} /> Luyện tập theo chủ đề
+              </button>
+              <button className="primary-button" onClick={() => setActiveTab('exams')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <BookOpen size={15} /> Vào danh sách đề thi
+              </button>
+            </div>
+          </div>
+
+          {/* 4 KPI Cards */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14, marginBottom: 22 }}>
+            <div className="metric-card chart">
+              <div className="metric-top"><span>ĐIỂM TRUNG BÌNH</span><TrendingUp size={15} /></div>
+              <div className="metric-value" style={{ color: '#a78bfa' }}>
+                {dashboardData?.overview?.average_score ?? 0}<span style={{ fontSize: 14, color: 'var(--muted)' }}>/10</span>
+              </div>
+              <div className="metric-detail">Cao nhất: {dashboardData?.overview?.highest_score ?? 0} điểm</div>
+            </div>
+
+            <div className="metric-card success">
+              <div className="metric-top"><span>BÀI ĐÃ HOÀN THÀNH</span><CheckCircle2 size={15} /></div>
+              <div className="metric-value" style={{ color: '#31d5a0' }}>{dashboardData?.overview?.completed_exams ?? 0}</div>
+              <div className="metric-detail">Tỷ lệ đúng: {dashboardData?.overview?.accuracy_rate ?? 0}% ({dashboardData?.overview?.total_correct ?? 0}/{dashboardData?.overview?.total_answered ?? 0} câu)</div>
+            </div>
+
+            <div className="metric-card warning">
+              <div className="metric-top"><span>THỜI GIAN LÀM BÀI TB</span><Clock3 size={15} /></div>
+              <div className="metric-value" style={{ color: '#f5ad52' }}>
+                {dashboardData?.overview?.avg_duration_seconds
+                  ? `${Math.floor(dashboardData.overview.avg_duration_seconds / 60)}p ${dashboardData.overview.avg_duration_seconds % 60}s`
+                  : '—'}
+              </div>
+              <div className="metric-detail">
+                TB {dashboardData?.overview?.avg_seconds_per_question || 0} giây / câu hỏi
+              </div>
+            </div>
+
+            <div className="metric-card">
+              <div className="metric-top"><span>THÀNH TÍCH CÁ NHÂN</span><Award size={15} /></div>
+              <div className="metric-value" style={{ color: '#38bdf8' }}>
+                {dashboardData?.overview?.unlocked_badges_count ?? 0}<span style={{ fontSize: 14, color: 'var(--muted)' }}>/6</span>
+              </div>
+              <div className="metric-detail">Huy hiệu học tập đã mở khóa</div>
+            </div>
+          </div>
+
+          {/* AI Study Roadmap Banner */}
+          <div
+            style={{
+              background: 'linear-gradient(135deg, rgba(139,124,246,0.16), rgba(16,185,129,0.08))',
+              border: '1px solid rgba(139,124,246,0.35)',
+              borderRadius: 16,
+              padding: '20px 24px',
+              marginBottom: 22
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#c4b5fd', fontSize: 12, fontWeight: 800 }}>
+                  <Wand2 size={16} /> AI PHÂN TÍCH LỖ HỔNG KIẾN THỨC & LỘ TRÌNH ÔN TẬP
+                </div>
+                <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                  AI tổng hợp lịch sử làm bài và câu sai của bạn để chỉ rõ điểm yếu và đề xuất chuỗi bài luyện tập phù hợp nhất.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={isLoadingRoadmap}
+                onClick={handleGenerateAiRoadmap}
+              >
+                <Sparkles size={15} /> {isLoadingRoadmap ? 'AI đang phân tích...' : aiRoadmap ? 'Phân tích lại lộ trình AI' : 'Tạo lộ trình ôn tập AI'}
+              </button>
+            </div>
+
+            {aiRoadmap && (
+              <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(10,14,26,0.55)', border: '1px solid var(--line)', fontSize: 13, color: '#e2e8f0', lineHeight: 1.55 }}>
+                  {aiRoadmap.summary}
+                </div>
+
+                {Array.isArray(aiRoadmap.roadmap_steps) && aiRoadmap.roadmap_steps.length > 0 && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+                    {aiRoadmap.roadmap_steps.map((st: any, idx: number) => (
+                      <div key={idx} style={{ padding: '14px 16px', borderRadius: 12, background: 'rgba(18,23,39,0.85)', border: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontSize: 10.5, fontWeight: 800, color: '#31d5a0', background: 'rgba(49,213,160,0.12)', padding: '2px 8px', borderRadius: 6 }}>
+                            BƯỚC {st.step || idx + 1}
+                          </span>
+                          <span style={{ fontSize: 11, color: '#a78bfa', fontWeight: 600 }}>{st.recommended_questions || 5} câu</span>
+                        </div>
+                        <strong style={{ fontSize: 13.5, color: '#fff' }}>{st.title}</strong>
+                        <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)', lineHeight: 1.45, flex: 1 }}>{st.goal}</p>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => {
+                            if (st.action_type === 'recovery') {
+                              setActiveTab('recovery')
+                              fetchRecoveryQuestions()
+                            } else {
+                              handleStartCustomPractice({
+                                topic: st.topic || 'all',
+                                difficulty: st.difficulty || 'all',
+                                count: Number(st.recommended_questions) || 5
+                              })
+                            }
+                          }}
+                          style={{ width: '100%', justifyContent: 'center', fontSize: 12, color: '#c4b5fd', borderColor: 'rgba(139,124,246,0.35)' }}
+                        >
+                          Bắt đầu luyện bước này →
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 2-Column Grid: Score Trend + Weak Topics / Teacher Notes */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 22 }}>
+            <div className="panel" style={{ padding: '18px 20px' }}>
+              <h3 style={{ margin: '0 0 12px', fontSize: 14.5, color: '#fff' }}>Biểu đồ tiến độ điểm số gần đây</h3>
+              {(dashboardData?.score_trend || []).length === 0 ? (
+                <div style={{ padding: '26px 0', textAlign: 'center', fontSize: 12.5, color: 'var(--muted)' }}>
+                  Hãy hoàn thành bài kiểm tra đầu tiên để xem biểu đồ tiến độ!
+                </div>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, height: 150, paddingTop: 18 }}>
+                  {(dashboardData.score_trend || []).map((pt: any, i: number) => {
+                    const pct = Math.max(8, Math.min(100, (Number(pt.score || 0) / 10) * 100))
+                    return (
+                      <div key={pt.attempt_id || i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, height: '100%', justifyContent: 'flex-end' }} title={`${pt.exam_title}: ${pt.score}/10đ`}>
+                        <span style={{ fontSize: 10.5, fontWeight: 700, color: pt.score >= 8 ? '#31d5a0' : pt.score >= 5 ? '#a78bfa' : '#ef5f70' }}>
+                          {pt.score}
+                        </span>
+                        <div
+                          style={{
+                            width: '100%',
+                            maxWidth: 34,
+                            height: `${pct}%`,
+                            borderRadius: '6px 6px 2px 2px',
+                            background: pt.score >= 8 ? 'linear-gradient(180deg, #31d5a0, #059669)' : pt.score >= 5 ? 'linear-gradient(180deg, #8b7cf6, #5b4bc4)' : 'linear-gradient(180deg, #ef5f70, #b91c1c)'
+                          }}
+                        />
+                        <span style={{ fontSize: 9.5, color: 'var(--muted)', maxWidth: 46, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          #{i + 1}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="panel" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <h3 style={{ margin: '0 0 10px', fontSize: 14.5, color: '#fff' }}>Kiến thức cần cải thiện</h3>
+                {(dashboardData?.weak_topics || []).length === 0 ? (
+                  <p style={{ margin: 0, fontSize: 12, color: '#31d5a0' }}>🎉 Hiện chưa phát hiện lỗ hổng kiến thức nghiêm trọng nào!</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {dashboardData.weak_topics.slice(0, 4).map((wt: any) => (
+                      <div key={wt.topic} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 9, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line)' }}>
+                        <div>
+                          <strong style={{ fontSize: 12.5, color: '#fff' }}>{wt.topic}</strong>
+                          <div style={{ fontSize: 11, color: 'var(--muted)' }}>Đúng {wt.correct}/{wt.total} ({wt.accuracy}%)</div>
+                        </div>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => handleStartCustomPractice({ topic: wt.topic, difficulty: 'all', count: 5 })}
+                          style={{ padding: '4px 10px', fontSize: 11, color: '#31d5a0', borderColor: 'rgba(49,213,160,0.35)' }}
+                        >
+                          Ôn ngay
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {(dashboardData?.recent_teacher_notes || []).length > 0 && (
+                <div style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+                  <h4 style={{ margin: '0 0 8px', fontSize: 12.5, color: '#fbbf24' }}>📝 Nhận xét gần nhất từ Giáo viên</h4>
+                  {dashboardData.recent_teacher_notes.slice(0, 2).map((n: any, i: number) => (
+                    <div key={i} style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(245,173,82,0.08)', border: '1px solid rgba(245,173,82,0.25)', fontSize: 12, marginBottom: 6 }}>
+                      <strong style={{ color: '#fde68a' }}>{n.exam_title} ({n.score}đ):</strong>{' '}
+                      <span style={{ color: '#e2e8f0' }}>{n.teacher_note}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Personal Achievement Badges */}
+          <div className="panel" style={{ padding: '18px 20px' }}>
+            <h3 style={{ margin: '0 0 14px', fontSize: 14.5, color: '#fff' }}>🏆 Bảng thành tích & Huy hiệu cá nhân</h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+              {(dashboardData?.achievements || []).map((b: any) => (
+                <div
+                  key={b.id}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 12,
+                    background: b.unlocked ? 'rgba(49,213,160,0.1)' : 'rgba(255,255,255,0.025)',
+                    border: `1px solid ${b.unlocked ? 'rgba(49,213,160,0.4)' : 'var(--line)'}`,
+                    opacity: b.unlocked ? 1 : 0.65
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <strong style={{ fontSize: 13, color: b.unlocked ? '#31d5a0' : '#cbd5e1' }}>{b.title}</strong>
+                    <span style={{ fontSize: 10, fontWeight: 700, color: b.unlocked ? '#31d5a0' : 'var(--muted)' }}>
+                      {b.unlocked ? '✓ ĐÃ ĐẠT' : `${b.progress}/${b.target}`}
+                    </span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 11.5, color: 'var(--muted)' }}>{b.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* VIEW 0.5: Topic & Difficulty Self-Practice Builder */}
+      {activeTab === 'practice' && (() => {
+        const filteredTopicRows = (practiceOptions?.topics || []).filter(
+          (t: any) =>
+            (practiceSubjectId === 'all' || String(t.subject_id) === practiceSubjectId) &&
+            (practiceTopic === 'all' || t.topic === practiceTopic)
+        )
+        const maxAvailablePracticeQ = filteredTopicRows.reduce((sum: number, t: any) => {
+          if (practiceDifficulty === 'all') return sum + (Number(t.total) || 0)
+          return sum + (Number(t[practiceDifficulty]) || 0)
+        }, 0)
+        const dynamicCountOptions = Array.from(
+          new Set(
+            [5, 10, 15, 20]
+              .filter((n) => n <= maxAvailablePracticeQ)
+              .concat(maxAvailablePracticeQ > 0 ? [maxAvailablePracticeQ] : [])
+          )
+        ).sort((a, b) => a - b)
+        const effectivePracticeCount =
+          maxAvailablePracticeQ === 0
+            ? 0
+            : dynamicCountOptions.includes(practiceCount)
+            ? practiceCount
+            : dynamicCountOptions[dynamicCountOptions.length - 1]
+
+        return (
+        <section className="content-wrap" style={{ maxWidth: 1050, paddingTop: 36 }}>
+          <div style={{ marginBottom: 24 }}>
+            <div className="eyebrow"><Target size={13} /> CHỦ ĐỘNG ÔN TẬP THEO CHỦ ĐỀ & MỨC ĐỘ</div>
+            <h1 style={{ margin: '8px 0 6px', fontSize: 26, fontWeight: 800, color: '#fff' }}>
+              Tự tạo bài Luyện tập theo Chủ đề & Mức độ khó
+            </h1>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
+              Chọn môn học, chuyên đề và mức độ nhận thức (Nhận biết → Vận dụng cao) để hệ thống sinh ngay bộ câu hỏi trắc nghiệm cho bạn.
+            </p>
+          </div>
+
+          <div className="panel" style={{ padding: '24px 26px', marginBottom: 22 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14, marginBottom: 18 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>MÔN HỌC</label>
+                <select
+                  value={practiceSubjectId}
+                  onChange={(e) => { setPracticeSubjectId(e.target.value); setPracticeTopic('all') }}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 9, background: '#121727', border: '1px solid var(--line)', color: '#fff', fontSize: 13 }}
+                >
+                  <option value="all">Tất cả môn học</option>
+                  {(practiceOptions?.subjects || []).map((s: any) => (
+                    <option key={s.id} value={String(s.id)}>{s.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>CHỦ ĐỀ / CHƯƠNG</label>
+                <select
+                  value={practiceTopic}
+                  onChange={(e) => setPracticeTopic(e.target.value)}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 9, background: '#121727', border: '1px solid var(--line)', color: '#fff', fontSize: 13 }}
+                >
+                  <option value="all">Mọi chủ đề</option>
+                  {(practiceOptions?.topics || [])
+                    .filter((t: any) => practiceSubjectId === 'all' || String(t.subject_id) === practiceSubjectId)
+                    .map((t: any) => (
+                      <option key={`${t.subject_id}_${t.topic}`} value={t.topic}>
+                        {t.topic} ({t.total} câu)
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>MỨC ĐỘ KHÓ</label>
+                <select
+                  value={practiceDifficulty}
+                  onChange={(e) => setPracticeDifficulty(e.target.value)}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 9, background: '#121727', border: '1px solid var(--line)', color: '#fff', fontSize: 13 }}
+                >
+                  <option value="all">Tất cả mức độ ({practiceOptions?.total_questions ?? 0} câu)</option>
+                  <option value="nhan_biet">Nhận biết ({practiceOptions?.difficulty_counts?.nhan_biet ?? 0} câu)</option>
+                  <option value="thong_hieu">Thông hiểu ({practiceOptions?.difficulty_counts?.thong_hieu ?? 0} câu)</option>
+                  <option value="van_dung">Vận dụng ({practiceOptions?.difficulty_counts?.van_dung ?? 0} câu)</option>
+                  <option value="van_dung_cao">Vận dụng cao ({practiceOptions?.difficulty_counts?.van_dung_cao ?? 0} câu)</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>
+                  SỐ LƯỢNG CÂU HỎI (TỐI ĐA {maxAvailablePracticeQ} CÂU)
+                </label>
+                <select
+                  value={effectivePracticeCount}
+                  disabled={maxAvailablePracticeQ === 0}
+                  onChange={(e) => setPracticeCount(Number(e.target.value))}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 9, background: '#121727', border: '1px solid var(--line)', color: '#fff', fontSize: 13 }}
+                >
+                  {dynamicCountOptions.length === 0 ? (
+                    <option value={0}>0 câu khả dụng</option>
+                  ) : (
+                    dynamicCountOptions.map((n) => (
+                      <option key={n} value={n}>{n} câu trắc nghiệm</option>
+                    ))
+                  )}
+                </select>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="primary-button"
+              disabled={isGeneratingPractice || maxAvailablePracticeQ === 0}
+              onClick={() => handleStartCustomPractice({ count: effectivePracticeCount })}
+              style={{ padding: '12px 24px', fontSize: 14, opacity: maxAvailablePracticeQ === 0 ? 0.5 : 1 }}
+            >
+              <Zap size={16} />{' '}
+              {maxAvailablePracticeQ === 0
+                ? 'Không có câu hỏi phù hợp bộ lọc này'
+                : isGeneratingPractice
+                ? 'Đang tạo bộ câu hỏi...'
+                : `Bắt đầu bài luyện tập (${effectivePracticeCount} câu) →`}
+            </button>
+          </div>
+        </section>
+        )
+      })()}
 
       {/* VIEW 1: Available Exams Portal */}
       {activeTab === 'exams' && (
@@ -1476,6 +2204,32 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                 <Shuffle size={11} /> Thứ tự câu & đáp án A-B-C-D ngẫu nhiên ({currentExam?.variant_code || 'MĐ-Riêng'})
               </span>
               <span style={{ marginLeft: 'auto', color: '#f5ad52', fontSize: 11, fontWeight: 600 }}>{activeQ.points || 2.0} điểm</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setFlaggedQuestions((prev) => ({
+                    ...prev,
+                    [activeQ.id]: !prev[activeQ.id]
+                  }))
+                }
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '4px 10px',
+                  borderRadius: 7,
+                  border: `1px solid ${flaggedQuestions[activeQ.id] ? 'rgba(245,158,11,0.65)' : 'var(--line)'}`,
+                  background: flaggedQuestions[activeQ.id] ? 'rgba(245,158,11,0.18)' : 'rgba(255,255,255,0.03)',
+                  color: flaggedQuestions[activeQ.id] ? '#fbbf24' : 'var(--muted)',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+                title="Đánh dấu câu hỏi khó cần xem lại trước khi nộp bài"
+              >
+                <Flag size={12} />
+                {flaggedQuestions[activeQ.id] ? 'Đã đánh dấu xem lại' : 'Đánh dấu câu hỏi'}
+              </button>
             </div>
 
             <h1>{cleanMathText(activeQ.content)}</h1>
@@ -1551,20 +2305,52 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
           <aside className="question-map">
             <div>
               <h2>Bảng câu hỏi</h2>
-              <p>{Object.keys(answers).length} / {questions.length} câu đã trả lời</p>
+              <p>
+                {Object.keys(answers).length} / {questions.length} đã trả lời
+                {Object.values(flaggedQuestions).filter(Boolean).length > 0 && (
+                  <span style={{ color: '#fbbf24', marginLeft: 8, fontWeight: 700 }}>
+                    · ⚑ {Object.values(flaggedQuestions).filter(Boolean).length} đánh dấu
+                  </span>
+                )}
+              </p>
             </div>
 
             <div className="question-grid">
               {questions.map((q, idx) => {
                 const isAnswered = answers[q.id] !== undefined
                 const isCurrent = currentQIndex === idx
+                const isFlagged = Boolean(flaggedQuestions[q.id])
                 return (
                   <button
                     key={q.id || idx}
                     onClick={() => setCurrentQIndex(idx)}
                     className={`${isCurrent ? 'current' : ''} ${isAnswered ? 'answered' : ''}`}
+                    style={
+                      isFlagged
+                        ? {
+                            position: 'relative',
+                            borderColor: '#f59e0b',
+                            boxShadow: isCurrent ? '0 0 0 2px #f59e0b' : 'inset 0 0 0 1px rgba(245,158,11,0.6)'
+                          }
+                        : undefined
+                    }
+                    title={isFlagged ? `Câu ${idx + 1} (Đã đánh dấu xem lại)` : `Câu ${idx + 1}`}
                   >
                     {idx + 1}
+                    {isFlagged && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: 2,
+                          right: 3,
+                          fontSize: 9,
+                          color: '#fbbf24',
+                          lineHeight: 1
+                        }}
+                      >
+                        ⚑
+                      </span>
+                    )}
                   </button>
                 )
               })}
@@ -1573,6 +2359,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
             <div className="map-legend">
               <span><i className="legend-current" />Đang làm</span>
               <span><i className="legend-answered" />Đã chọn</span>
+              <span><i style={{ background: '#f59e0b' }} />Đánh dấu xem lại</span>
               <span><i />Chưa chọn</span>
             </div>
 
@@ -1872,6 +2659,11 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                       <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
                         Trạng thái: {item.status === 'completed' ? 'Đã hoàn thành' : 'Đang làm'} · Đúng {item.correct_answers_count ?? 0}/{item.exam?.total_questions ?? 5} câu
                       </span>
+                      {item.teacher_note && (
+                        <div style={{ marginTop: 6, padding: '6px 10px', borderRadius: 8, background: 'rgba(245,173,82,0.1)', border: '1px solid rgba(245,173,82,0.3)', fontSize: 11.5, color: '#fde68a' }}>
+                          📝 <strong>Nhận xét GV:</strong> {item.teacher_note}
+                        </div>
+                      )}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                       <strong style={{ fontSize: 18, color: '#31d5a0' }}>{item.total_score ?? 0} / 10đ</strong>
@@ -2055,6 +2847,53 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                             <img src={res.explanation_image_url} alt="Hình minh họa lời giải" style={{ maxHeight: 170 }} />
                           </div>
                         )}
+                      </div>
+                    )}
+
+                    {/* AI 3-Mode Explanation Buttons */}
+                    <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                      <span style={{ fontSize: 10, color: '#a78bfa', fontWeight: 700 }}>✨ Giải thích AI:</span>
+                      {[
+                        { mode: 'short', label: 'Ngắn gọn' },
+                        { mode: 'detailed', label: 'Chi tiết' },
+                        { mode: 'step_by_step', label: 'Từng bước' }
+                      ].map((m) => (
+                        <button
+                          key={m.mode}
+                          type="button"
+                          disabled={aiExplanations[Number(res.question_id)]?.loading}
+                          onClick={() => handleExplainQuestionWithAI(res, m.mode as any)}
+                          style={{
+                            padding: '3px 9px',
+                            borderRadius: 6,
+                            border: '1px solid rgba(139,124,246,0.35)',
+                            background:
+                              aiExplanations[Number(res.question_id)]?.mode === m.mode
+                                ? 'rgba(139,124,246,0.28)'
+                                : 'rgba(139,124,246,0.08)',
+                            color: '#d6d1ff',
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {aiExplanations[Number(res.question_id)] && (
+                      <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 7, background: 'rgba(49,213,160,0.08)', border: '1px solid rgba(49,213,160,0.28)', fontSize: 11.5, color: '#e2e8f0', whiteSpace: 'pre-line', lineHeight: 1.5 }}>
+                        {aiExplanations[Number(res.question_id)].loading
+                          ? '✨ AI đang soạn lời giải cho bạn...'
+                          : (
+                            <>
+                              <strong style={{ color: '#31d5a0', display: 'block', marginBottom: 3 }}>
+                                ✨ AI ({aiExplanations[Number(res.question_id)].modeLabel || 'Giải thích'}):
+                              </strong>
+                              {aiExplanations[Number(res.question_id)].text}
+                            </>
+                          )}
                       </div>
                     )}
                   </div>
@@ -2274,6 +3113,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
           </div>
         )}
       </AnimatePresence>
+      </section>
     </main>
   )
 }

@@ -194,8 +194,17 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
   })
   const [deviceLocks, setDeviceLocks] = useState<any[]>([])
   const [isUpdatingSecurity, setIsUpdatingSecurity] = useState(false)
+  const [cheatLogs, setCheatLogs] = useState<any[]>([])
+
+  const fetchCheatLogs = async (eId = examId, cId = classId) => {
+    try {
+      const res = await api.monitor.getCheatLogs(eId, cId)
+      if (Array.isArray(res.data)) setCheatLogs(res.data)
+    } catch {}
+  }
 
   const fetchExamSecurity = async (eId = examId, cId = classId) => {
+    fetchCheatLogs(eId, cId)
     try {
       const res = await api.monitor.getExamSecurity(eId, cId)
       if (res.data?.pinConfig) {
@@ -1409,7 +1418,7 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
           </section>
 
           {/* Live Activity Stream */}
-          <section className="panel">
+          <section className="panel" style={{ display: 'flex', flexDirection: 'column' }}>
             <div className="panel-header">
               <div>
                 <h2>Luồng sự kiện & Cảnh báo Socket.IO</h2>
@@ -1418,7 +1427,7 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
               <span className="activity-live"><i /> LIVE</span>
             </div>
 
-            <div className="activity-list">
+            <div className="activity-list" style={{ maxHeight: 260, overflowY: 'auto' }}>
               {liveEvents.map((ev) => (
                 <div key={ev.id} className="activity-item">
                   <div className={`activity-icon ${ev.type}`}>
@@ -1439,6 +1448,56 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
                   <time>{ev.time}</time>
                 </div>
               ))}
+            </div>
+
+            {/* Persistent Cheat Warning History from MySQL */}
+            <div style={{ borderTop: '1px solid var(--line)', padding: '14px 16px', flex: 1, display: 'flex', flexDirection: 'column', minHeight: 300 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexShrink: 0 }}>
+                <strong style={{ fontSize: 12.5, color: '#fca5a5', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <AlertTriangle size={14} color="#ef4444" />
+                  Lịch sử cảnh báo đã lưu ({cheatLogs.length})
+                </strong>
+                <button
+                  type="button"
+                  onClick={() => fetchCheatLogs(examId, classId)}
+                  style={{ border: '1px solid var(--line)', background: 'transparent', color: 'var(--muted)', borderRadius: 6, padding: '3px 8px', fontSize: 11, cursor: 'pointer' }}
+                >
+                  Tải lại
+                </button>
+              </div>
+              {cheatLogs.length === 0 ? (
+                <div style={{ fontSize: 11.5, color: 'var(--muted)', textAlign: 'center', padding: '12px 0' }}>
+                  Chưa ghi nhận cảnh báo gian lận nào trong ca thi này.
+                </div>
+              ) : (
+                <div style={{ position: 'relative', flex: 1, minHeight: 260 }}>
+                  <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto', paddingRight: 4 }}>
+                    {cheatLogs.map((cl) => (
+                      <div
+                        key={cl.id}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          background: 'rgba(239,68,68,0.08)',
+                          border: '1px solid rgba(239,68,68,0.22)',
+                          fontSize: 11.5,
+                          flexShrink: 0
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3, gap: 6 }}>
+                          <strong style={{ color: '#fca5a5' }}>
+                            {cl.full_name} ({cl.student_code})
+                          </strong>
+                          <span style={{ fontSize: 10.5, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+                            {cl.created_at ? new Date(cl.created_at).toLocaleString('vi-VN') : ''}
+                          </span>
+                        </div>
+                        <div style={{ color: '#e2e8f0' }}>{cl.reason || 'Chuyển tab / rời màn hình'}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         </div>

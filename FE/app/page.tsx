@@ -39,6 +39,9 @@ import {
   Printer,
   KeyRound,
   Copy,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Menu,
 } from 'lucide-react'
 
 // Import Modules
@@ -52,6 +55,7 @@ import ExamAnalyticsReportModule from '@/components/modules/ExamAnalyticsReportM
 import StudentWorkspace from '@/components/modules/StudentWorkspace'
 import AdminModule from '@/components/modules/AdminModule'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { BackgroundMusicToggle } from '@/components/BackgroundMusicToggle'
 import { AuthProvider, useAuth } from '@/lib/auth-context'
 import { api } from '@/lib/api'
 import { getSocket, joinMonitorRoom, leaveMonitorRoom, sendTeacherBroadcastSocket } from '@/lib/socket'
@@ -155,6 +159,26 @@ function MainDashboardContent() {
   
   // Navigation State with URL & LocalStorage persistence
   const [activeNav, setActiveNav] = useState<string>('Tổng quan')
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false)
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const savedCollapsed = localStorage.getItem('edutest_sidebar_collapsed')
+    if (savedCollapsed === 'true') {
+      setIsSidebarCollapsed(true)
+    }
+  }, [])
+
+  const toggleSidebarCollapsed = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('edutest_sidebar_collapsed', String(next))
+      }
+      return next
+    })
+  }
   
   // Redirect unauthenticated users to /login
   useEffect(() => {
@@ -182,6 +206,7 @@ function MainDashboardContent() {
 
   const handleNavigate = (tabName: string) => {
     setActiveNav(tabName)
+    setIsMobileSidebarOpen(false)
     if (typeof window !== 'undefined') {
       localStorage.setItem('edutest_active_tab', tabName)
       const slug = REVERSE_TAB_MAP[tabName] || 'tong-quan'
@@ -576,87 +601,133 @@ function MainDashboardContent() {
 
   return (
     <main className="app-shell">
+      {/* Mobile Sidebar Backdrop */}
+      {isMobileSidebarOpen && (
+        <div
+          className="sidebar-mobile-backdrop"
+          onClick={() => setIsMobileSidebarOpen(false)}
+        />
+      )}
+
       {/* Sidebar */}
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark"><Sparkles size={17} /></div>
-          <span>Edu<span className="brand-accent">Test</span></span>
+      <aside className={`sidebar ${isSidebarCollapsed ? 'collapsed' : ''} ${isMobileSidebarOpen ? 'mobile-open' : ''}`}>
+        <div className="sidebar-brand-row">
+          <div className="brand">
+            <div className="brand-mark"><Sparkles size={17} /></div>
+            {!isSidebarCollapsed && <span>Edu<span className="brand-accent">Test</span></span>}
+          </div>
+          <button
+            type="button"
+            className="sidebar-collapse-btn desktop-only"
+            onClick={toggleSidebarCollapsed}
+            title={isSidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+            aria-label={isSidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+          >
+            {isSidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
+          <button
+            type="button"
+            className="sidebar-collapse-btn mobile-only"
+            onClick={() => setIsMobileSidebarOpen(false)}
+            title="Đóng menu"
+            aria-label="Đóng menu"
+          >
+            <X size={16} />
+          </button>
         </div>
 
-        <div className="workspace">
+        <div className="workspace" title={`${user?.full_name || 'Thầy Nguyễn Văn Tuấn'} · Mã: ${user?.code || 'GV001'}`}>
           <div className="workspace-avatar">TN</div>
-          <div>
-            <strong>{user?.full_name || 'Thầy Nguyễn Văn Tuấn'}</strong>
-            <span>Mã: {user?.code || 'GV001'} · Giáo viên</span>
-          </div>
-          <ChevronDown size={15} />
+          {!isSidebarCollapsed && (
+            <>
+              <div>
+                <strong>{user?.full_name || 'Thầy Nguyễn Văn Tuấn'}</strong>
+                <span>Mã: {user?.code || 'GV001'} · Giáo viên</span>
+              </div>
+              <ChevronDown size={15} />
+            </>
+          )}
         </div>
 
         <nav className="side-nav" aria-label="Điều hướng chính">
-          <span className="nav-caption">WORKSPACE</span>
+          <span className="nav-caption">{isSidebarCollapsed ? '' : 'WORKSPACE'}</span>
           {navItems.map(({ icon: Icon, label, live }) => (
             <button
               key={label}
               onClick={() => handleNavigate(label)}
               className={`nav-item ${activeNav === label ? 'active' : ''}`}
+              title={isSidebarCollapsed ? label : undefined}
             >
-              <Icon size={17} />
-              {label}
+              <Icon size={17} className="nav-item-icon" />
+              {!isSidebarCollapsed && <span className="nav-item-label">{label}</span>}
               {live && <b className="live-mini" />}
             </button>
           ))}
-          <span className="nav-caption space-top">MANAGEMENT</span>
+          <span className="nav-caption space-top">{isSidebarCollapsed ? '' : 'MANAGEMENT'}</span>
           <button
             className={`nav-item ${activeNav === 'Quản lý môn học' ? 'active' : ''}`}
             onClick={() => handleNavigate('Quản lý môn học')}
+            title={isSidebarCollapsed ? 'Quản lý môn học' : undefined}
           >
-            <BookOpen size={17} />
-            Quản lý môn học
+            <BookOpen size={17} className="nav-item-icon" />
+            {!isSidebarCollapsed && <span className="nav-item-label">Quản lý môn học</span>}
           </button>
           <button
             className={`nav-item ${activeNav === 'Ngân hàng câu hỏi' ? 'active' : ''}`}
             onClick={() => handleNavigate('Ngân hàng câu hỏi')}
+            title={isSidebarCollapsed ? 'Ngân hàng câu hỏi' : undefined}
           >
-            <ListChecks size={17} />
-            Ngân hàng câu hỏi
+            <ListChecks size={17} className="nav-item-icon" />
+            {!isSidebarCollapsed && <span className="nav-item-label">Ngân hàng câu hỏi</span>}
           </button>
           <button
             className={`nav-item ${activeNav === 'Bảng thành tích' ? 'active' : ''}`}
             onClick={() => handleNavigate('Bảng thành tích')}
+            title={isSidebarCollapsed ? 'Bảng thành tích' : undefined}
           >
-            <Trophy size={17} />
-            Bảng thành tích
+            <Trophy size={17} className="nav-item-icon" />
+            {!isSidebarCollapsed && <span className="nav-item-label">Bảng thành tích</span>}
           </button>
           <button
             className="nav-item"
             onClick={() => {
+              setIsMobileSidebarOpen(false)
               if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent('edutest:open-chatbox'))
               }
             }}
             style={{ color: 'var(--violet)', fontWeight: 600 }}
+            title={isSidebarCollapsed ? 'Trợ lý AI Chatbox' : undefined}
           >
-            <Sparkles size={17} />
-            Trợ lý AI Chatbox
+            <Sparkles size={17} className="nav-item-icon" />
+            {!isSidebarCollapsed && <span className="nav-item-label">Trợ lý AI Chatbox</span>}
             <b className="live-mini" style={{ background: '#34d399', boxShadow: '0 0 8px #34d399' }} />
           </button>
         </nav>
 
         <div className="sidebar-bottom">
-          <button className="nav-item" onClick={() => { logout(); router.push('/login') }}>
-            <LogOut size={17} />
-            Đăng xuất
+          <button
+            className="nav-item"
+            onClick={() => { logout(); router.push('/login') }}
+            title={isSidebarCollapsed ? 'Đăng xuất' : undefined}
+          >
+            <LogOut size={17} className="nav-item-icon" />
+            {!isSidebarCollapsed && <span className="nav-item-label">Đăng xuất</span>}
           </button>
 
-          <div className="profile">
+          <div className="profile" title={`${user?.full_name || 'Thầy Tuấn'} (${user?.code || 'GV001'})`}>
             <div className="profile-avatar" style={{ background: '#2c3558', display: 'grid', placeItems: 'center', color: '#fff', fontSize: 11, fontWeight: 700 }}>
               GV
             </div>
-            <div>
-              <strong>{user?.full_name || 'Thầy Tuấn'}</strong>
-              <span>{user?.code || 'GV001'}</span>
-            </div>
-            <MoreHorizontal size={17} />
+            {!isSidebarCollapsed && (
+              <>
+                <div>
+                  <strong>{user?.full_name || 'Thầy Tuấn'}</strong>
+                  <span>{user?.code || 'GV001'}</span>
+                </div>
+                <MoreHorizontal size={17} />
+              </>
+            )}
           </div>
         </div>
       </aside>
@@ -664,13 +735,25 @@ function MainDashboardContent() {
       {/* Main Content Area */}
       <section className="main-content">
         <header className="topbar">
-          <div className="breadcrumb">
-            <span>Workspace</span>
-            <ChevronRight size={14} />
-            <strong>{activeNav === 'Tổng quan' ? 'Tổng quan hệ thống' : activeNav}</strong>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button
+              type="button"
+              className="topbar-sidebar-toggle mobile-only"
+              onClick={() => setIsMobileSidebarOpen((prev) => !prev)}
+              title="Mở menu điều hướng"
+              aria-label="Mở menu điều hướng"
+            >
+              <Menu size={17} />
+            </button>
+            <div className="breadcrumb">
+              <span>Workspace</span>
+              <ChevronRight size={14} />
+              <strong>{activeNav === 'Tổng quan' ? 'Tổng quan hệ thống' : activeNav}</strong>
+            </div>
           </div>
 
           <div className="top-actions">
+            <BackgroundMusicToggle />
             <ThemeToggle />
 
             {/* Live Socket Status */}

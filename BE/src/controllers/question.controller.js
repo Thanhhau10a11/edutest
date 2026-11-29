@@ -8,14 +8,32 @@ class QuestionController {
    */
   static async getAll(req, res, next) {
     try {
-      const { subject_id, search, exam_id } = req.query;
+      const { subject_id, search, exam_id, topic, difficulty } = req.query;
       const questions = await QuestionService.getAllQuestions({
         subjectId: subject_id ? Number(subject_id) : null,
         search: search || '',
-        examId: exam_id ? Number(exam_id) : null
+        examId: exam_id ? Number(exam_id) : null,
+        topic: topic || '',
+        difficulty: difficulty || ''
       });
 
       return ApiResponse.success(res, questions, 'Lấy danh sách câu hỏi thành công');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Lấy thống kê chủ đề & mức độ khó trong ngân hàng câu hỏi
+   * GET /api/v1/questions/meta
+   */
+  static async getMeta(req, res, next) {
+    try {
+      const { subject_id } = req.query;
+      const meta = await QuestionService.getQuestionMeta({
+        subjectId: subject_id ? Number(subject_id) : null
+      });
+      return ApiResponse.success(res, meta, 'Lấy metadata ngân hàng câu hỏi thành công');
     } catch (error) {
       next(error);
     }

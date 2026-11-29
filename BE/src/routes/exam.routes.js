@@ -17,8 +17,17 @@ router.use(authenticate);
 // 1. Tạo đề thi trực tuyến (Giáo viên)
 router.post('/', authorize(ROLES.TEACHER), createExamRules, validate, ExamController.createExam);
 
+// 1b. Tạo đề thi tự động theo Ma trận (Giáo viên)
+router.post('/create-by-matrix', authorize(ROLES.TEACHER), ExamController.createExamByMatrix);
+
+// 1c. Lịch thi (Sắp diễn ra / Đang mở / Đã kết thúc)
+router.get('/schedule', authorize(ROLES.TEACHER, ROLES.ADMIN), ExamController.getSchedule);
+
 // 2. Lấy danh sách kho đề thi (Giáo viên)
 router.get('/', authorize(ROLES.TEACHER), ExamController.getExams);
+
+// 2b. Đổi trạng thái đề thi Nháp <-> Xuất bản
+router.patch('/:id/status', authorize(ROLES.TEACHER), ExamController.updateExamStatus);
 
 // 3. Xem chi tiết đề thi kèm câu hỏi & đáp án
 router.get('/:id', ExamController.getExamById);

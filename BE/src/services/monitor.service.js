@@ -9,7 +9,8 @@ const {
   QuestionOption,
   ExamAttempt,
   AttemptDetail,
-  ExamClassAssignment
+  ExamClassAssignment,
+  CheatLog
 } = require('../models');
 const { EXAM_STATUS } = require('../constants/examStatus');
 
@@ -94,8 +95,17 @@ class MonitorService {
       const status = att ? att.status : EXAM_STATUS.NOT_STARTED;
       const startedAt = att ? att.started_at : null;
       const submittedAt = att ? att.submitted_at : null;
-      const totalScore = att && att.status === EXAM_STATUS.COMPLETED ? Number(att.total_score) : null;
+      let totalScore = att && att.status === EXAM_STATUS.COMPLETED ? Number(att.total_score) : null;
       const correctAnswers = att && att.status === EXAM_STATUS.COMPLETED ? att.correct_answers_count : null;
+
+      // Tự động chuẩn hóa về thang điểm 10 nếu dữ liệu cũ trong DB bị lưu raw points vượt quá 10đ
+      if (totalScore !== null && totalScore > 10) {
+        if (correctAnswers !== null && exam.total_questions > 0) {
+          totalScore = Number(((correctAnswers / exam.total_questions) * 10).toFixed(2));
+        } else {
+          totalScore = 10.0;
+        }
+      }
 
       // Tính thời gian làm bài (giây) nếu đã nộp
       let durationSeconds = null;
@@ -135,7 +145,10 @@ class MonitorService {
         total_score: totalScore,
         correct_answers_count: correctAnswers,
         earned_coins: att ? att.earned_coins : 0,
-        earned_points: att ? att.earned_points : 0
+        earned_points: att ? att.earned_points : 0,
+        attempt_id: att ? att.id : null,
+        teacher_note: att ? att.teacher_note || null : null,
+        teacher_note_updated_at: att ? att.teacher_note_updated_at || null : null
       };
     });
 
@@ -226,7 +239,14 @@ class MonitorService {
 
     // 1. Tính toán các chỉ số thống kê Phổ điểm (Mean, Median, StdDev, Bell Curve)
     const scores = completedAttempts
-      .map((a) => Number(a.total_score || 0))
+      .map((a) => {
+        let sc = Number(a.total_score || 0);
+        if (sc > 10) {
+          const totalQ = examFull?.total_questions || questions.length || 1;
+          sc = a.correct_answers_count !== null ? Number(((a.correct_answers_count / totalQ) * 10).toFixed(2)) : 10.0;
+        }
+        return sc;
+      })
       .sort((a, b) => a - b);
 
     const nScores = scores.length;
@@ -467,9 +487,36 @@ class MonitorService {
 
       const mostChosenWrongOption = wrongOptionStats[0] || null;
 
+      // Phân tích chất lượng câu hỏi (Question Quality Flags)
+      let qualityFlag = 'good';
+      let qualityLabel = 'Đạt chuẩn';
+      let qualityNote = 'Câu hỏi có độ phân hóa tốt.';
+
+      if (totalCompleted >= 2) {
+        if (mostChosenWrongOption && mostChosenWrongOption.selection_rate > correctRate + 15) {
+          qualityFlag = 'suspicious';
+          qualityLabel = 'Cần kiểm tra đáp án';
+          qualityNote = `Phương án nhiễu ${mostChosenWrongOption.option_key} (${mostChosenWrongOption.selection_rate}%) cao hơn đáp án đúng (${correctRate}%). Nên rà soát lại đề hoặc đáp án.`;
+        } else if (correctRate >= 90) {
+          qualityFlag = 'too_easy';
+          qualityLabel = 'Quá dễ';
+          qualityNote = `${correctRate}% học sinh trả lời đúng. Độ phân hóa thấp, có thể cân nhắc tăng độ khó.`;
+        } else if (correctRate <= 20) {
+          qualityFlag = 'too_hard';
+          qualityLabel = 'Quá khó / Tỷ lệ sai cao';
+          qualityNote = `Chỉ ${correctRate}% học sinh làm đúng. Cần ôn tập lại kiến thức phần này hoặc xem lại độ khó câu hỏi.`;
+        }
+      } else {
+        qualityFlag = 'insufficient';
+        qualityLabel = 'Chưa đủ mẫu';
+        qualityNote = 'Cần ít nhất 2 bài nộp để đánh giá độ phân hóa câu hỏi.';
+      }
+
       return {
         question_id: q.id,
         order_index: qIdx + 1,
+        topic: q.topic || null,
+        difficulty: q.difficulty || 'thong_hieu',
         content: q.content,
         image_url: q.image_url || null,
         points: Number(q.points || 2.0),
@@ -485,6 +532,9 @@ class MonitorService {
         wrong_rate: wrongRate,
         difficulty_level: difficultyLevel,
         difficulty_code: difficultyCode,
+        quality_flag: qualityFlag,
+        quality_label: qualityLabel,
+        quality_note: qualityNote,
         option_stats: optionStats,
         most_chosen_wrong_option: mostChosenWrongOption,
         wrong_students: wrongStudents
@@ -518,6 +568,14 @@ class MonitorService {
       };
     });
 
+    const qualitySummary = {
+      good: questionAnalytics.filter((q) => q.quality_flag === 'good').length,
+      too_easy: questionAnalytics.filter((q) => q.quality_flag === 'too_easy').length,
+      too_hard: questionAnalytics.filter((q) => q.quality_flag === 'too_hard').length,
+      suspicious: questionAnalytics.filter((q) => q.quality_flag === 'suspicious').length,
+      insufficient: questionAnalytics.filter((q) => q.quality_flag === 'insufficient').length
+    };
+
     return {
       exam: {
         ...baseData.exam,
@@ -534,13 +592,83 @@ class MonitorService {
         std_dev: stdDev,
         pass_count: passCount,
         pass_rate: passRate,
-        academic_tiers: tiers
+        academic_tiers: tiers,
+        quality_summary: qualitySummary
       },
       score_distribution: scoreDistribution,
       question_analytics: questionAnalytics,
       most_missed_questions: mostMissedQuestions,
       students: detailedStudents
     };
+  }
+
+  /**
+   * Lưu ghi chú nhận xét của giáo viên cho kết quả bài làm của học sinh
+   */
+  static async saveTeacherNote({ examId, classId, studentId, note }) {
+    let attempt = await ExamAttempt.findOne({
+      where: {
+        exam_id: Number(examId),
+        student_id: Number(studentId),
+        ...(classId ? { class_id: Number(classId) } : {})
+      }
+    });
+
+    if (!attempt) {
+      attempt = await ExamAttempt.create({
+        exam_id: Number(examId),
+        class_id: Number(classId) || 1,
+        student_id: Number(studentId),
+        status: EXAM_STATUS.NOT_STARTED,
+        teacher_note: note ? String(note).trim() : null,
+        teacher_note_updated_at: new Date()
+      });
+    } else {
+      attempt.teacher_note = note ? String(note).trim() : null;
+      attempt.teacher_note_updated_at = new Date();
+      await attempt.save();
+    }
+
+    return {
+      attempt_id: attempt.id,
+      exam_id: attempt.exam_id,
+      student_id: attempt.student_id,
+      teacher_note: attempt.teacher_note,
+      teacher_note_updated_at: attempt.teacher_note_updated_at
+    };
+  }
+
+  /**
+   * Lấy lịch sử cảnh báo gian lận (chuyển tab, rời màn hình, mất kết nối) của phòng thi
+   */
+  static async getCheatLogs({ examId, classId }) {
+    const where = { exam_id: Number(examId) };
+    if (classId) where.class_id = Number(classId);
+
+    const logs = await CheatLog.findAll({
+      where,
+      include: [
+        {
+          model: Student,
+          as: 'student',
+          attributes: ['id', 'student_code', 'full_name']
+        }
+      ],
+      order: [['created_at', 'DESC']],
+      limit: 200
+    });
+
+    return logs.map((l) => ({
+      id: l.id,
+      exam_id: l.exam_id,
+      class_id: l.class_id,
+      student_id: l.student_id,
+      student_code: l.student?.student_code || `HS#${l.student_id}`,
+      full_name: l.student?.full_name || 'Học sinh',
+      event_type: l.event_type,
+      reason: l.reason,
+      created_at: l.created_at
+    }));
   }
 }
 

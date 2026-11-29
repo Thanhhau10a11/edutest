@@ -33,6 +33,7 @@ jobs:
             # Backend
             cd $APP_DIR/BE
             npm ci --omit=dev || npm install --omit=dev
+            npm run migrate
             pm2 describe edutest-be > /dev/null 2>&1 && pm2 restart edutest-be || pm2 start src/server.js --name edutest-be
 
             # Frontend

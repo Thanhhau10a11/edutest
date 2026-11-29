@@ -7,9 +7,22 @@ let io = null;
 const broadcastHistory = [];
 
 const initSocket = (httpServer) => {
+  const rawOrigins = process.env.CLIENT_URL
+    ? process.env.CLIENT_URL.split(',').map((u) => u.trim()).filter(Boolean)
+    : [];
+
   io = new Server(httpServer, {
     cors: {
-      origin: process.env.CLIENT_URL || '*',
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+          return callback(null, true);
+        }
+        if (rawOrigins.length === 0 || rawOrigins.includes('*') || rawOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Socket CORS error: ${origin}`));
+      },
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
       credentials: true
     }
@@ -75,6 +88,23 @@ const initSocket = (httpServer) => {
       };
 
       logger.info(`[Socket.io] Cheat warning from ${alertData.full_name}:`, alertData.reason);
+
+      // Persist cheat warning into MySQL cheat_logs table (non-blocking)
+      try {
+        const { CheatLog } = require('../models');
+        if (alertData.examId && alertData.student_id) {
+          CheatLog.create({
+            exam_id: Number(alertData.examId),
+            class_id: alertData.classId ? Number(alertData.classId) : null,
+            student_id: Number(alertData.student_id),
+            event_type: 'tab_switch',
+            reason: alertData.reason
+          }).catch((e) => logger.warn('[CheatLog] Failed to persist socket cheat warning:', e.message));
+        }
+      } catch (e) {
+        logger.warn('[CheatLog] Model unavailable:', e.message);
+      }
+
       if (examId && classId) {
         io.to(`exam_${examId}_class_${classId}`).emit('student_cheat_warning', alertData);
       }

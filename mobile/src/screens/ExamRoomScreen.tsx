@@ -35,7 +35,8 @@ import {
   CheckCircle2,
   XCircle,
   ArrowLeft,
-  Sparkles
+  Sparkles,
+  Flag
 } from 'lucide-react-native'
 
 export const ExamRoomScreen = ({ route, navigation }: any) => {
@@ -52,6 +53,7 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
   } = useSocket()
 
   const exam = examData?.exam || examData
+  const isCustomPractice = Boolean(examData?.is_custom_practice || exam?.is_custom_practice)
   const questions: any[] = exam?.questions || examData?.questions || []
   const initialDuration = (exam?.duration_minutes || 15) * 60
   const targetExamId = exam?.id || exam?.exam_id || examData?.exam_id
@@ -59,6 +61,8 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
 
   const [currentIndex, setCurrentIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<number, number>>({})
+  const [flaggedQuestions, setFlaggedQuestions] = useState<Record<number, boolean>>({})
+  const [aiExplains, setAiExplains] = useState<Record<number, { loading?: boolean; mode?: string; label?: string; text?: string }>>({})
   const [secondsLeft, setSecondsLeft] = useState(initialDuration)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [cheatWarnings, setCheatWarnings] = useState(0)
@@ -92,11 +96,20 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
       ) {
         setCheatWarnings((w) => {
           const nextCount = w + 1
-          reportCheatingWarning(
-            targetExamId,
-            'Rời ứng dụng làm bài / chuyển app trên điện thoại',
-            nextCount
-          )
+          if (!isCustomPractice && targetExamId) {
+            reportCheatingWarning(
+              targetExamId,
+              'Rời ứng dụng làm bài / chuyển app trên điện thoại',
+              nextCount
+            )
+            studentApi
+              .recordCheatLog({
+                exam_id: Number(targetExamId),
+                event_type: 'app_background',
+                reason: 'Rời ứng dụng làm bài / chuyển app trên điện thoại'
+              })
+              .catch(() => {})
+          }
           return nextCount
         })
       }
@@ -130,9 +143,12 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
   const handleSubmit = (autoSubmit = false) => {
     if (!autoSubmit) {
       const answeredCount = Object.keys(answers).length
+      const flaggedCount = Object.values(flaggedQuestions).filter(Boolean).length
       Alert.alert(
         'Xác nhận nộp bài',
-        `Bạn đã trả lời ${answeredCount}/${questions.length} câu. Bạn có chắc chắn muốn nộp bài thi ngay bây giờ?`,
+        `Bạn đã trả lời ${answeredCount}/${questions.length} câu` +
+          (flaggedCount > 0 ? ` (còn ${flaggedCount} câu đang đánh dấu ⚑ xem lại)` : '') +
+          '. Bạn có chắc chắn muốn nộp bài ngay bây giờ?',
         [
           { text: 'Làm tiếp', style: 'cancel' },
           { text: 'Nộp bài ngay', style: 'default', onPress: executeSubmit }
@@ -143,20 +159,56 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
     }
   }
 
+  const handleExplainWithAI = async (qItem: any, mode: 'short' | 'detailed' | 'step_by_step') => {
+    const qId = Number(qItem.question_id || qItem.id)
+    setAiExplains((prev) => ({ ...prev, [qId]: { ...prev[qId], loading: true, mode } }))
+    try {
+      const rightOpt = (qItem.options || []).find((o: any) => o.is_correct || o.id === qItem.correct_option_id)
+      const chosenOpt = (qItem.options || []).find((o: any) => o.id === qItem.selected_option_id || o.id === answers[qId])
+      const res = await studentApi.explainQuestion({
+        question_content: qItem.content,
+        options: qItem.options || [],
+        correct_option: rightOpt ? `${rightOpt.option_key || ''}. ${rightOpt.content}` : '',
+        selected_option: chosenOpt ? `${chosenOpt.option_key || ''}. ${chosenOpt.content}` : '',
+        existing_explanation: qItem.explanation || '',
+        mode
+      })
+      setAiExplains((prev) => ({
+        ...prev,
+        [qId]: {
+          loading: false,
+          mode,
+          label: res?.data?.mode_label || mode,
+          text: res?.data?.explanation || 'Không có lời giải.'
+        }
+      }))
+    } catch {
+      setAiExplains((prev) => ({
+        ...prev,
+        [qId]: { loading: false, mode, text: 'Không thể kết nối AI lúc này.' }
+      }))
+    }
+  }
+
   const executeSubmit = async () => {
     setIsSubmitting(true)
     try {
-      const payloadAnswers = Object.entries(answers).map(([qId, oId]) => ({
-        question_id: Number(qId),
-        selected_option_id: Number(oId)
+      const payloadAnswers = questions.map((q: any) => ({
+        question_id: Number(q.id),
+        selected_option_id: answers[q.id] ?? null
       }))
 
-      const res = await studentApi.submitExam(targetExamId, {
-        attempt_id: targetAttemptId,
-        answers: payloadAnswers,
-        duration_seconds: initialDuration - secondsLeft,
-        cheatWarnings
-      })
+      const res = isCustomPractice
+        ? await studentApi.submitPractice({
+            title: exam?.title || 'Luyện tập theo chủ đề',
+            answers: payloadAnswers
+          })
+        : await studentApi.submitExam(targetExamId, {
+            attempt_id: targetAttemptId,
+            answers: payloadAnswers.filter((a) => a.selected_option_id !== null) as any,
+            duration_seconds: initialDuration - secondsLeft,
+            cheatWarnings
+          })
 
       if (res.success && res.data) {
         setSubmissionResult(res.data)
@@ -233,6 +285,7 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
         totalQuestions={questions.length}
         currentIndex={currentIndex}
         answers={answers}
+        flagged={flaggedQuestions}
         questionIds={questionIds}
         onSelectIndex={setCurrentIndex}
       />
@@ -245,6 +298,37 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
               <Text style={styles.qIndexText}>CÂU HỎI {currentIndex + 1}</Text>
             </View>
             <Text style={styles.qPoints}>({currentQ.points || 1.0} điểm)</Text>
+            <TouchableOpacity
+              onPress={() =>
+                setFlaggedQuestions((prev) => ({
+                  ...prev,
+                  [currentQ.id]: !prev[currentQ.id]
+                }))
+              }
+              style={{
+                marginLeft: 'auto',
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: flaggedQuestions[currentQ.id] ? '#f59e0b' : colors.cardBorder,
+                backgroundColor: flaggedQuestions[currentQ.id] ? 'rgba(245,158,11,0.18)' : colors.subtleBg
+              }}
+            >
+              <Flag size={13} color={flaggedQuestions[currentQ.id] ? '#f59e0b' : colors.textMuted} />
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: '700',
+                  color: flaggedQuestions[currentQ.id] ? '#f59e0b' : colors.textMuted
+                }}
+              >
+                {flaggedQuestions[currentQ.id] ? 'Đã đánh dấu' : 'Đánh dấu'}
+              </Text>
+            </TouchableOpacity>
           </View>
 
           <View style={styles.qContentBox}>
@@ -515,6 +599,56 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
                           ) : null}
                         </View>
                       ) : null}
+
+                      {/* AI 3-Mode Explanation Buttons */}
+                      <View style={{ marginTop: 10 }}>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>✨ Giải thích AI:</Text>
+                          {[
+                            { mode: 'short', label: 'Ngắn gọn' },
+                            { mode: 'detailed', label: 'Chi tiết' },
+                            { mode: 'step_by_step', label: 'Từng bước' }
+                          ].map((m) => (
+                            <TouchableOpacity
+                              key={m.mode}
+                              onPress={() => handleExplainWithAI(q, m.mode as any)}
+                              style={{
+                                paddingHorizontal: 9,
+                                paddingVertical: 4,
+                                borderRadius: 6,
+                                borderWidth: 1,
+                                borderColor: 'rgba(139,124,246,0.4)',
+                                backgroundColor:
+                                  aiExplains[Number(q.question_id || q.id)]?.mode === m.mode
+                                    ? 'rgba(139,124,246,0.28)'
+                                    : 'rgba(139,124,246,0.1)'
+                              }}
+                            >
+                              <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>{m.label}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                        {aiExplains[Number(q.question_id || q.id)] ? (
+                          <View
+                            style={{
+                              marginTop: 8,
+                              padding: 10,
+                              borderRadius: 8,
+                              backgroundColor: 'rgba(49,213,160,0.08)',
+                              borderWidth: 1,
+                              borderColor: 'rgba(49,213,160,0.3)'
+                            }}
+                          >
+                            {aiExplains[Number(q.question_id || q.id)].loading ? (
+                              <Text style={{ fontSize: 12, color: colors.textMuted }}>✨ AI đang soạn lời giải...</Text>
+                            ) : (
+                              <Text style={{ fontSize: 12.5, color: colors.text, lineHeight: 19 }}>
+                                {aiExplains[Number(q.question_id || q.id)].text}
+                              </Text>
+                            )}
+                          </View>
+                        ) : null}
+                      </View>
                     </View>
                   )
                 })

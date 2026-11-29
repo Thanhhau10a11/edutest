@@ -28,8 +28,14 @@ class ExamService {
       questions = [],
       question_ids = [],
       class_ids = [],
-      is_open = false
+      is_open = false,
+      status = 'published',
+      matrix_config = null,
+      start_time = null,
+      end_time = null
     } = examData;
+
+    const resolvedStatus = ['draft', 'published'].includes(status) ? status : 'published';
 
     // Kiểm tra trùng mã đề
     const existingExam = await Exam.findOne({ where: { code } });
@@ -53,7 +59,9 @@ class ExamService {
           duration_minutes: Number(duration_minutes),
           total_questions: 0,
           passing_score: Number(passing_score),
-          is_active: true
+          is_active: true,
+          status: resolvedStatus,
+          matrix_config: matrix_config || null
         },
         { transaction }
       );
@@ -66,6 +74,10 @@ class ExamService {
             {
               exam_id: createdExam.id,
               subject_id: subject_id || null,
+              topic: q.topic || null,
+              difficulty: ['nhan_biet', 'thong_hieu', 'van_dung', 'van_dung_cao'].includes(q.difficulty)
+                ? q.difficulty
+                : 'thong_hieu',
               content: q.content,
               image_url: q.image_url || null,
               question_type: q.question_type || 'single_choice',
@@ -132,8 +144,9 @@ class ExamService {
               exam_id: createdExam.id,
               class_id: cId,
               is_assigned: true,
-              is_open: Boolean(is_open),
-              start_time: is_open ? new Date() : null
+              is_open: resolvedStatus === 'draft' ? false : Boolean(is_open),
+              start_time: start_time ? new Date(start_time) : (is_open ? new Date() : null),
+              end_time: end_time ? new Date(end_time) : null
             },
             { transaction }
           );
@@ -160,12 +173,16 @@ class ExamService {
   /**
    * Lấy danh sách đề thi (Kho đề thi) có phân trang và tìm kiếm
    */
-  static async getExams({ teacherId = null, search = '', page = 1, limit = 10 }) {
+  static async getExams({ teacherId = null, search = '', status = '', page = 1, limit = 10 }) {
     const offset = (Number(page) - 1) * Number(limit);
     const where = {};
 
     if (teacherId) {
       where.teacher_id = teacherId;
+    }
+
+    if (status && ['draft', 'published'].includes(status)) {
+      where.status = status;
     }
 
     if (search) {
@@ -445,6 +462,228 @@ class ExamService {
     });
 
     return assignments;
+  }
+
+  /**
+   * Đổi trạng thái đề thi: Nháp (draft) <-> Xuất bản (published)
+   */
+  static async updateExamStatus(examId, status) {
+    if (!['draft', 'published'].includes(status)) {
+      const err = new Error('Trạng thái đề thi không hợp lệ (chỉ hỗ trợ draft hoặc published)');
+      err.statusCode = 400;
+      throw err;
+    }
+    const exam = await Exam.findByPk(examId);
+    if (!exam) {
+      const err = new Error('Không tìm thấy đề thi');
+      err.statusCode = 404;
+      throw err;
+    }
+    exam.status = status;
+    await exam.save();
+
+    // Nếu chuyển về nháp thì tự động đóng toàn bộ lớp đang mở
+    if (status === 'draft') {
+      await ExamClassAssignment.update({ is_open: false }, { where: { exam_id: examId } });
+    }
+    return exam;
+  }
+
+  /**
+   * Tạo đề thi tự động theo Ma trận (Chủ đề + Mức độ khó + Số câu)
+   */
+  static async createExamByMatrix(data, teacherId) {
+    const {
+      code,
+      title,
+      subject_id = null,
+      description = '',
+      duration_minutes = 15,
+      passing_score = 5.0,
+      status = 'published',
+      class_ids = [],
+      is_open = false,
+      start_time = null,
+      end_time = null,
+      matrix = [] // [{ topic, difficulty, count }]
+    } = data;
+
+    if (!title || !title.trim()) {
+      const err = new Error('Vui lòng nhập tiêu đề đề thi');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (!Array.isArray(matrix) || matrix.length === 0) {
+      const err = new Error('Vui lòng cấu hình ít nhất 1 dòng ma trận đề thi');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const examCode = (code && code.trim()) || `MTX_${Date.now().toString().slice(-6)}`;
+    const pickedIds = new Set();
+    const selectedQuestions = [];
+    const warnings = [];
+
+    for (const row of matrix) {
+      const countNeeded = Math.max(0, Number(row.count) || 0);
+      if (countNeeded === 0) continue;
+
+      const where = {};
+      if (subject_id) where.subject_id = Number(subject_id);
+      if (row.topic && row.topic !== 'all') where.topic = row.topic;
+      if (row.difficulty && row.difficulty !== 'all') where.difficulty = row.difficulty;
+      if (pickedIds.size > 0) {
+        where.id = { [Op.notIn]: Array.from(pickedIds) };
+      }
+
+      const pool = await Question.findAll({
+        where,
+        include: [{ model: QuestionOption, as: 'options' }]
+      });
+
+      // Shuffle pool randomly
+      const shuffled = pool.sort(() => Math.random() - 0.5);
+      const chosen = shuffled.slice(0, countNeeded);
+
+      if (chosen.length < countNeeded) {
+        warnings.push(
+          `Mục "${row.topic || 'Tất cả chủ đề'}" (${row.difficulty || 'mọi mức'}): yêu cầu ${countNeeded} câu nhưng kho chỉ có ${chosen.length} câu phù hợp.`
+        );
+      }
+
+      chosen.forEach((q) => {
+        pickedIds.add(q.id);
+        selectedQuestions.push(q);
+      });
+    }
+
+    if (selectedQuestions.length === 0) {
+      const err = new Error('Không tìm thấy câu hỏi nào khớp với ma trận đã chọn trong Ngân hàng câu hỏi');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const pointsPerQ = Number((10 / selectedQuestions.length).toFixed(2));
+    const formattedQuestions = selectedQuestions.map((bq, idx) => ({
+      content: bq.content,
+      image_url: bq.image_url,
+      question_type: bq.question_type || 'single_choice',
+      topic: bq.topic || null,
+      difficulty: bq.difficulty || 'thong_hieu',
+      points: pointsPerQ,
+      order_index: idx + 1,
+      explanation: bq.explanation,
+      explanation_image_url: bq.explanation_image_url,
+      options: (bq.options || []).map((o) => ({
+        option_key: o.option_key,
+        content: o.content,
+        is_correct: Boolean(o.is_correct)
+      }))
+    }));
+
+    const exam = await this.createExam(
+      {
+        code: examCode,
+        title: title.trim(),
+        subject_id,
+        description: description || `Đề thi tạo tự động từ Ma trận (${selectedQuestions.length} câu hỏi)`,
+        duration_minutes,
+        passing_score,
+        status,
+        matrix_config: matrix,
+        questions: formattedQuestions,
+        class_ids,
+        is_open,
+        start_time,
+        end_time
+      },
+      teacherId
+    );
+
+    return { exam, warnings, picked_count: selectedQuestions.length };
+  }
+
+  /**
+   * Lấy Lịch thi (sắp diễn ra / đang diễn ra / đã kết thúc)
+   */
+  static async getExamSchedule({ teacherId = null } = {}) {
+    const examWhere = {};
+    if (teacherId) examWhere.teacher_id = teacherId;
+
+    const assignments = await ExamClassAssignment.findAll({
+      include: [
+        {
+          model: Exam,
+          as: 'exam',
+          where: examWhere,
+          include: [{ model: Subject, as: 'subject', attributes: ['id', 'name', 'code', 'color'] }]
+        },
+        {
+          model: ClassRoom,
+          as: 'classroom',
+          attributes: ['id', 'name', 'code'],
+          include: [{ model: Grade, as: 'grade', attributes: ['id', 'name'] }]
+        }
+      ],
+      order: [['start_time', 'DESC'], ['created_at', 'DESC']]
+    });
+
+    const now = new Date();
+    const upcoming = [];
+    const ongoing = [];
+    const ended = [];
+
+    assignments.forEach((a) => {
+      const start = a.start_time ? new Date(a.start_time) : null;
+      const end = a.end_time ? new Date(a.end_time) : null;
+      let scheduleStatus = 'ongoing';
+
+      if (a.exam?.status === 'draft') {
+        scheduleStatus = 'draft';
+      } else if (end && now > end) {
+        scheduleStatus = 'ended';
+      } else if (start && now < start) {
+        scheduleStatus = 'upcoming';
+      } else if (a.is_open) {
+        scheduleStatus = 'ongoing';
+      } else {
+        scheduleStatus = 'ended';
+      }
+
+      const item = {
+        assignment_id: a.id,
+        exam_id: a.exam_id,
+        exam_code: a.exam?.code,
+        exam_title: a.exam?.title,
+        exam_status: a.exam?.status || 'published',
+        duration_minutes: a.exam?.duration_minutes || 15,
+        total_questions: a.exam?.total_questions || 0,
+        subject: a.exam?.subject || null,
+        class_id: a.class_id,
+        class_name: a.classroom?.name || `Lớp #${a.class_id}`,
+        grade_name: a.classroom?.grade?.name || '',
+        is_open: Boolean(a.is_open),
+        start_time: a.start_time,
+        end_time: a.end_time,
+        schedule_status: scheduleStatus
+      };
+
+      if (scheduleStatus === 'upcoming') upcoming.push(item);
+      else if (scheduleStatus === 'ongoing') ongoing.push(item);
+      else ended.push(item);
+    });
+
+    return {
+      summary: {
+        total: assignments.length,
+        upcoming_count: upcoming.length,
+        ongoing_count: ongoing.length,
+        ended_count: ended.length
+      },
+      upcoming,
+      ongoing,
+      ended
+    };
   }
 }
 

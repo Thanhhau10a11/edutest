@@ -50,4 +50,18 @@ router.post(
   MonitorController.unlockStudentDevice
 );
 
+// Ghi chú nhận xét của giáo viên cho kết quả học sinh
+router.put(
+  '/exams/:examId/classes/:classId/students/:studentId/note',
+  authorize(ROLES.TEACHER, ROLES.ADMIN),
+  MonitorController.saveTeacherNote
+);
+
+// Xem lịch sử cảnh báo gian lận đã lưu trong DB
+router.get(
+  '/exams/:examId/classes/:classId/cheat-logs',
+  authorize(ROLES.TEACHER, ROLES.ADMIN),
+  MonitorController.getCheatLogs
+);
+
 module.exports = router;

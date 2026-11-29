@@ -32,6 +32,8 @@ interface ClassAssignment {
   isOpen: boolean
   pinCode: string
   isPinRequired: boolean
+  startTime?: string | null
+  endTime?: string | null
 }
 
 interface ExamItem {
@@ -44,6 +46,7 @@ interface ExamItem {
   passingScore: number
   teacherName: string
   subject: string
+  status: 'draft' | 'published'
   assignments: ClassAssignment[]
 }
 
@@ -51,10 +54,27 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
   const [exams, setExams] = useState<ExamItem[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedSubject, setSelectedSubject] = useState('all')
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState<'all' | 'published' | 'draft'>('all')
+  const [viewMode, setViewMode] = useState<'repo' | 'schedule'>('repo')
+  const [scheduleData, setScheduleData] = useState<any | null>(null)
   const [assigningExam, setAssigningExam] = useState<ExamItem | null>(null)
   const [selectedClassesForAssign, setSelectedClassesForAssign] = useState<number[]>([])
   const [isOpenImmediately, setIsOpenImmediately] = useState(true)
+  const [assignStartTime, setAssignStartTime] = useState('')
+  const [assignEndTime, setAssignEndTime] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
+  const [showMatrixModal, setShowMatrixModal] = useState(false)
+  const [matrixMeta, setMatrixMeta] = useState<any | null>(null)
+  const [matrixTitle, setMatrixTitle] = useState('')
+  const [matrixCode, setMatrixCode] = useState('')
+  const [matrixSubjectId, setMatrixSubjectId] = useState<number | ''>('')
+  const [matrixDuration, setMatrixDuration] = useState(20)
+  const [matrixStatus, setMatrixStatus] = useState<'published' | 'draft'>('published')
+  const [matrixRows, setMatrixRows] = useState<{ topic: string; difficulty: string; count: number }[]>([
+    { topic: 'all', difficulty: 'nhan_biet', count: 2 },
+    { topic: 'all', difficulty: 'thong_hieu', count: 3 }
+  ])
+  const [isCreatingMatrix, setIsCreatingMatrix] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [subjects, setSubjects] = useState<any[]>([])
   const [classrooms, setClassrooms] = useState<any[]>([])
@@ -91,10 +111,13 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
           passingScore: Number(ex.passing_score) || 5.0,
           teacherName: ex.teacher?.full_name || 'Giáo viên',
           subject: ex.subject?.name || (ex.title.toLowerCase().includes('lý') ? 'Vật Lý 10' : ex.title.toLowerCase().includes('anh') ? 'Tiếng Anh 11' : 'Toán học 10'),
+          status: ex.status === 'draft' ? 'draft' : 'published',
           assignments: (ex.assignments || []).map((ass: any) => ({
             classId: ass.class_id,
             className: ass.classroom?.name || `Lớp ${ass.class_id}`,
             isOpen: Boolean(ass.is_open),
+            startTime: ass.start_time || null,
+            endTime: ass.end_time || null,
             pinCode:
               ass.pin_code ||
               String(((Number(ex.id || 1) * 13579 + Number(ass.class_id || 1) * 24680 + 102938) % 900000) + 100000),
@@ -214,6 +237,75 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
     }
   }
 
+  const fetchSchedule = async () => {
+    try {
+      const res = await api.exams.getSchedule()
+      if (res.data) setScheduleData(res.data)
+    } catch {}
+  }
+
+  const openMatrixBuilder = async () => {
+    setShowMatrixModal(true)
+    try {
+      const res = await api.questions.getMeta(matrixSubjectId ? Number(matrixSubjectId) : undefined)
+      if (res.data) setMatrixMeta(res.data)
+    } catch {}
+  }
+
+  useEffect(() => {
+    if (showMatrixModal) {
+      api.questions.getMeta(matrixSubjectId ? Number(matrixSubjectId) : undefined)
+        .then((res) => { if (res.data) setMatrixMeta(res.data) })
+        .catch(() => {})
+    }
+  }, [matrixSubjectId, showMatrixModal])
+
+  useEffect(() => {
+    if (viewMode === 'schedule') fetchSchedule()
+  }, [viewMode])
+
+  const handleToggleExamStatus = async (exam: ExamItem) => {
+    const nextStatus = exam.status === 'draft' ? 'published' : 'draft'
+    try {
+      await api.exams.updateStatus(exam.id, nextStatus)
+      await fetchExams()
+    } catch (err: any) {
+      alert(err.message || 'Không thể đổi trạng thái đề thi')
+    }
+  }
+
+  const handleCreateByMatrix = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!matrixTitle.trim()) {
+      alert('Vui lòng nhập tiêu đề đề thi')
+      return
+    }
+    setIsCreatingMatrix(true)
+    try {
+      const res = await api.exams.createByMatrix({
+        title: matrixTitle.trim(),
+        code: matrixCode.trim() || undefined,
+        subject_id: matrixSubjectId ? Number(matrixSubjectId) : null,
+        duration_minutes: Number(matrixDuration) || 20,
+        status: matrixStatus,
+        matrix: matrixRows.filter((r) => Number(r.count) > 0)
+      })
+      const warns = res.data?.warnings || []
+      await fetchExams()
+      setShowMatrixModal(false)
+      setMatrixTitle('')
+      setMatrixCode('')
+      alert(
+        `✅ Đã tạo đề theo ma trận (${res.data?.picked_count || 0} câu hỏi)!` +
+          (warns.length > 0 ? `\n\nLưu ý:\n- ${warns.join('\n- ')}` : '')
+      )
+    } catch (err: any) {
+      alert(err.message || 'Không thể tạo đề theo ma trận')
+    } finally {
+      setIsCreatingMatrix(false)
+    }
+  }
+
   // 3. Confirm assigning new classes via API
   const handleConfirmAssign = async () => {
     if (!assigningExam) return
@@ -222,13 +314,18 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
     try {
       await api.exams.assign(examId, {
         class_ids: selectedClassesForAssign,
-        is_open: isOpenImmediately
+        is_open: isOpenImmediately,
+        start_time: assignStartTime ? new Date(assignStartTime).toISOString() : undefined,
+        end_time: assignEndTime ? new Date(assignEndTime).toISOString() : undefined
       })
       await fetchExams()
+      if (viewMode === 'schedule') await fetchSchedule()
     } catch (err: any) {
       alert(err.message || 'Lỗi khi giao đề cho lớp. Vui lòng kiểm tra lại kết nối.')
     } finally {
       setAssigningExam(null)
+      setAssignStartTime('')
+      setAssignEndTime('')
     }
   }
 
@@ -288,7 +385,9 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
       exam.code.toLowerCase().includes(searchQuery.toLowerCase())
     const matchesSubject =
       selectedSubject === 'all' || exam.subject.includes(selectedSubject)
-    return matchesSearch && matchesSubject
+    const matchesStatus =
+      selectedStatusFilter === 'all' || exam.status === selectedStatusFilter
+    return matchesSearch && matchesSubject && matchesStatus
   })
 
   return (
@@ -316,17 +415,82 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
             <p>Lưu trữ các bộ đề thi trắc nghiệm, quản lý mở/tắt quyền làm bài độc lập cho từng lớp học.</p>
           </div>
 
-          <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              className="secondary-button"
+              onClick={() => setViewMode(viewMode === 'repo' ? 'schedule' : 'repo')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: viewMode === 'schedule' ? '#38bdf8' : undefined, color: viewMode === 'schedule' ? '#38bdf8' : undefined }}
+            >
+              <Calendar size={15} /> {viewMode === 'schedule' ? 'Xem Kho đề thi' : 'Lịch thi'}
+            </button>
+            <button
+              className="secondary-button"
+              onClick={openMatrixBuilder}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: 'rgba(49,213,160,0.45)', color: '#31d5a0' }}
+            >
+              <Sparkles size={15} /> Tạo đề theo Ma trận
+            </button>
             <button className="primary-button" onClick={() => setShowCreateModal(true)}>
               <Plus size={16} /> Tạo đề thi mới
             </button>
           </div>
         </div>
 
+        {/* SCHEDULE VIEW (LỊCH THI) */}
+        {viewMode === 'schedule' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+              <div style={{ padding: '14px 18px', borderRadius: 12, background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.3)' }}>
+                <div style={{ fontSize: 11, color: '#38bdf8', fontWeight: 700 }}>SẮP DIỄN RA</div>
+                <strong style={{ fontSize: 24, color: '#fff' }}>{scheduleData?.summary?.upcoming_count ?? 0}</strong>
+              </div>
+              <div style={{ padding: '14px 18px', borderRadius: 12, background: 'rgba(49,213,160,0.1)', border: '1px solid rgba(49,213,160,0.3)' }}>
+                <div style={{ fontSize: 11, color: '#31d5a0', fontWeight: 700 }}>ĐANG DIỄN RA</div>
+                <strong style={{ fontSize: 24, color: '#fff' }}>{scheduleData?.summary?.ongoing_count ?? 0}</strong>
+              </div>
+              <div style={{ padding: '14px 18px', borderRadius: 12, background: 'rgba(148,163,184,0.1)', border: '1px solid rgba(148,163,184,0.25)' }}>
+                <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700 }}>ĐÃ KẾT THÚC / ĐANG TẮT</div>
+                <strong style={{ fontSize: 24, color: '#fff' }}>{scheduleData?.summary?.ended_count ?? 0}</strong>
+              </div>
+            </div>
+
+            {[
+              { title: 'Đang diễn ra', color: '#31d5a0', list: scheduleData?.ongoing || [] },
+              { title: 'Sắp diễn ra', color: '#38bdf8', list: scheduleData?.upcoming || [] },
+              { title: 'Đã kết thúc / Đóng', color: '#94a3b8', list: scheduleData?.ended || [] }
+            ].map((grp) => (
+              <div key={grp.title} style={{ background: 'rgba(18,23,39,0.85)', border: '1px solid var(--line)', borderRadius: 14, padding: '16px 20px' }}>
+                <h3 style={{ margin: '0 0 12px', fontSize: 14, color: grp.color }}>{grp.title} ({grp.list.length})</h3>
+                {grp.list.length === 0 ? (
+                  <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Chưa có ca thi nào trong mục này.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {grp.list.map((it: any) => (
+                      <div key={it.assignment_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: '10px 14px', borderRadius: 10, background: 'rgba(255,255,255,0.025)', border: '1px solid var(--line)' }}>
+                        <div>
+                          <strong style={{ fontSize: 13.5, color: '#fff' }}>{it.exam_title}</strong>
+                          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
+                            Mã: {it.exam_code} · Lớp {it.class_name} · {it.duration_minutes} phút · {it.total_questions} câu
+                          </div>
+                        </div>
+                        <div style={{ fontSize: 11.5, color: '#cbd5e1', textAlign: 'right' }}>
+                          <div>Bắt đầu: {it.start_time ? new Date(it.start_time).toLocaleString('vi-VN') : 'Mở ngay'}</div>
+                          {it.end_time && <div>Kết thúc: {new Date(it.end_time).toLocaleString('vi-VN')}</div>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+        <>
+
         {/* Filters & Search Toolbar */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 24 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Lọc theo môn học:</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Lọc:</span>
             <select
               value={selectedSubject}
               onChange={(e) => setSelectedSubject(e.target.value)}
@@ -339,7 +503,7 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
                 fontSize: 13,
                 outline: 'none',
                 cursor: 'pointer',
-                minWidth: 220
+                minWidth: 200
               }}
             >
               <option value="all">Tất cả môn học ({subjects.length})</option>
@@ -348,6 +512,24 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
                   {sub.name} ({sub.code})
                 </option>
               ))}
+            </select>
+            <select
+              value={selectedStatusFilter}
+              onChange={(e) => setSelectedStatusFilter(e.target.value as any)}
+              style={{
+                background: 'rgba(18,23,39,0.95)',
+                border: '1px solid var(--line)',
+                borderRadius: 9,
+                padding: '8px 14px',
+                color: '#fff',
+                fontSize: 13,
+                outline: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="all">Mọi trạng thái</option>
+              <option value="published">Đã xuất bản</option>
+              <option value="draft">Bản nháp</option>
             </select>
           </div>
 
@@ -380,10 +562,29 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
             >
               {/* Card Top */}
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <span style={{ fontSize: 10, letterSpacing: '0.1em', fontWeight: 700, color: '#8b7cf6', background: 'rgba(139,124,246,0.12)', padding: '3px 8px', borderRadius: 6 }}>
-                    {exam.code}
-                  </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 10, letterSpacing: '0.1em', fontWeight: 700, color: '#8b7cf6', background: 'rgba(139,124,246,0.12)', padding: '3px 8px', borderRadius: 6 }}>
+                      {exam.code}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleExamStatus(exam)}
+                      title="Bấm để chuyển giữa Bản nháp và Đã xuất bản"
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        padding: '3px 8px',
+                        borderRadius: 6,
+                        cursor: 'pointer',
+                        border: `1px solid ${exam.status === 'draft' ? 'rgba(245,173,82,0.4)' : 'rgba(49,213,160,0.35)'}`,
+                        background: exam.status === 'draft' ? 'rgba(245,173,82,0.14)' : 'rgba(49,213,160,0.12)',
+                        color: exam.status === 'draft' ? '#fbbf24' : '#31d5a0'
+                      }}
+                    >
+                      {exam.status === 'draft' ? '✎ Bản nháp (Chưa công khai)' : '✓ Đã xuất bản'}
+                    </button>
+                  </div>
                   <span style={{ fontSize: 11, color: 'var(--muted)' }}>{exam.subject}</span>
                 </div>
                 <h3 style={{ margin: '0 0 6px 0', fontSize: 16, fontWeight: 700, color: 'var(--text)', lineHeight: 1.3 }}>{exam.title}</h3>
@@ -601,7 +802,172 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
             )}
           </div>
         )}
+        </>
+        )}
       </section>
+
+      {/* Modal: Tạo đề theo Ma trận */}
+      <AnimatePresence>
+        {showMatrixModal && (
+          <div className="result-overlay">
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="result-card"
+              style={{ maxWidth: 680, textAlign: 'left', maxHeight: '90vh', overflowY: 'auto' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <h3 style={{ margin: 0, fontSize: 18, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Sparkles size={18} color="#31d5a0" /> Tạo đề thi tự động theo Ma trận
+                </h3>
+                <button onClick={() => setShowMatrixModal(false)} style={{ background: 'none', border: 0, color: 'var(--muted)', cursor: 'pointer' }}>
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleCreateByMatrix} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 10 }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, color: 'var(--muted)', marginBottom: 5 }}>Tên đề thi *</label>
+                    <input
+                      required
+                      value={matrixTitle}
+                      onChange={(e) => setMatrixTitle(e.target.value)}
+                      placeholder="VD: Kiểm tra Giữa kỳ I - Toán 10 (Ma trận)"
+                      style={{ width: '100%', padding: '9px 12px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--line)', color: '#fff', fontSize: 13 }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, color: 'var(--muted)', marginBottom: 5 }}>Mã đề (để trống tự sinh)</label>
+                    <input
+                      value={matrixCode}
+                      onChange={(e) => setMatrixCode(e.target.value)}
+                      placeholder="VD: MTX_TOAN10_01"
+                      style={{ width: '100%', padding: '9px 12px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--line)', color: '#fff', fontSize: 13 }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, color: 'var(--muted)', marginBottom: 5 }}>Môn học</label>
+                    <select
+                      value={matrixSubjectId}
+                      onChange={(e) => setMatrixSubjectId(e.target.value ? Number(e.target.value) : '')}
+                      style={{ width: '100%', padding: '9px 10px', borderRadius: 8, background: '#121727', border: '1px solid var(--line)', color: '#fff', fontSize: 12.5 }}
+                    >
+                      <option value="">Tất cả môn</option>
+                      {subjects.map((s: any) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, color: 'var(--muted)', marginBottom: 5 }}>Thời gian (phút)</label>
+                    <input
+                      type="number"
+                      min={5}
+                      max={180}
+                      value={matrixDuration}
+                      onChange={(e) => setMatrixDuration(Number(e.target.value))}
+                      style={{ width: '100%', padding: '9px 12px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--line)', color: '#fff', fontSize: 13 }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, color: 'var(--muted)', marginBottom: 5 }}>Trạng thái đề</label>
+                    <select
+                      value={matrixStatus}
+                      onChange={(e) => setMatrixStatus(e.target.value as any)}
+                      style={{ width: '100%', padding: '9px 10px', borderRadius: 8, background: '#121727', border: '1px solid var(--line)', color: '#fff', fontSize: 12.5 }}
+                    >
+                      <option value="published">Xuất bản ngay</option>
+                      <option value="draft">Lưu bản nháp</option>
+                    </select>
+                  </div>
+                </div>
+
+                {matrixMeta && (
+                  <div style={{ padding: '8px 12px', borderRadius: 9, background: 'rgba(56,189,248,0.08)', border: '1px solid rgba(56,189,248,0.25)', fontSize: 11.5, color: '#bae6fd' }}>
+                    Kho hiện có <strong>{matrixMeta.total_questions}</strong> câu · Nhận biết: <strong>{matrixMeta.by_difficulty?.nhan_biet || 0}</strong> · Thông hiểu: <strong>{matrixMeta.by_difficulty?.thong_hieu || 0}</strong> · Vận dụng: <strong>{matrixMeta.by_difficulty?.van_dung || 0}</strong> · Vận dụng cao: <strong>{matrixMeta.by_difficulty?.van_dung_cao || 0}</strong>
+                  </div>
+                )}
+
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <strong style={{ fontSize: 12, color: '#c4b5fd' }}>CẤU TRÚC MA TRẬN CÂU HỎI</strong>
+                    <button
+                      type="button"
+                      onClick={() => setMatrixRows([...matrixRows, { topic: 'all', difficulty: 'thong_hieu', count: 2 }])}
+                      className="secondary-button"
+                      style={{ padding: '4px 10px', fontSize: 11 }}
+                    >
+                      + Thêm dòng ma trận
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 90px 34px', gap: 8, marginBottom: 6, padding: '0 2px', fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>
+                    <span>CHỦ ĐỀ / CHƯƠNG</span>
+                    <span>MỨC ĐỘ KHÓ</span>
+                    <span>SỐ CÂU HỎI</span>
+                    <span />
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {matrixRows.map((row, idx) => (
+                      <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 90px 34px', gap: 8, alignItems: 'center' }}>
+                        <select
+                          value={row.topic}
+                          onChange={(e) => setMatrixRows(matrixRows.map((r, i) => (i === idx ? { ...r, topic: e.target.value } : r)))}
+                          style={{ padding: '8px 10px', borderRadius: 8, background: '#121727', border: '1px solid var(--line)', color: '#fff', fontSize: 12 }}
+                        >
+                          <option value="all">Mọi chủ đề</option>
+                          {(matrixMeta?.topics || []).map((tp: string) => (
+                            <option key={tp} value={tp}>{tp}</option>
+                          ))}
+                        </select>
+                        <select
+                          value={row.difficulty}
+                          onChange={(e) => setMatrixRows(matrixRows.map((r, i) => (i === idx ? { ...r, difficulty: e.target.value } : r)))}
+                          style={{ padding: '8px 10px', borderRadius: 8, background: '#121727', border: '1px solid var(--line)', color: '#fff', fontSize: 12 }}
+                        >
+                          <option value="all">Mọi mức độ</option>
+                          <option value="nhan_biet">Nhận biết</option>
+                          <option value="thong_hieu">Thông hiểu</option>
+                          <option value="van_dung">Vận dụng</option>
+                          <option value="van_dung_cao">Vận dụng cao</option>
+                        </select>
+                        <input
+                          type="number"
+                          min={1}
+                          max={50}
+                          value={row.count}
+                          onChange={(e) => setMatrixRows(matrixRows.map((r, i) => (i === idx ? { ...r, count: Number(e.target.value) } : r)))}
+                          style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--line)', color: '#fff', fontSize: 12 }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setMatrixRows(matrixRows.filter((_, i) => i !== idx))}
+                          style={{ padding: 7, borderRadius: 7, border: '1px solid rgba(239,68,68,0.3)', background: 'rgba(239,68,68,0.1)', color: '#f87171', cursor: 'pointer' }}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
+                  <button type="button" className="secondary-button" onClick={() => setShowMatrixModal(false)} style={{ flex: 1 }}>Hủy</button>
+                  <button type="submit" disabled={isCreatingMatrix} className="primary-button" style={{ flex: 1.5, justifyContent: 'center' }}>
+                    {isCreatingMatrix ? 'Đang sinh đề từ ma trận...' : `Sinh đề (${matrixRows.reduce((s, r) => s + (Number(r.count) || 0), 0)} câu)`}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Modal: Giao đề cho lớp */}
       <AnimatePresence>
@@ -661,6 +1027,27 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
                     )
                   })
                 )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>Lịch bắt đầu (tùy chọn)</label>
+                  <input
+                    type="datetime-local"
+                    value={assignStartTime}
+                    onChange={(e) => setAssignStartTime(e.target.value)}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--line)', color: '#fff', fontSize: 12 }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>Lịch kết thúc (tùy chọn)</label>
+                  <input
+                    type="datetime-local"
+                    value={assignEndTime}
+                    onChange={(e) => setAssignEndTime(e.target.value)}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--line)', color: '#fff', fontSize: 12 }}
+                  />
+                </div>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, padding: '10px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 9, border: '1px solid var(--line)' }}>

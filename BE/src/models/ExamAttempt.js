@@ -46,6 +46,16 @@ const ExamAttempt = sequelize.define('ExamAttempt', {
   earned_points: {
     type: DataTypes.INTEGER,
     defaultValue: 0
+  },
+  teacher_note: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    defaultValue: null
+  },
+  teacher_note_updated_at: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    defaultValue: null
   }
 }, {
   tableName: 'exam_attempts',

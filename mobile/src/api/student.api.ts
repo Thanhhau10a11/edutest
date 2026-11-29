@@ -100,6 +100,68 @@ export const studentApi = {
         }
     const res = await client.post('/chat', payload)
     return res.data
+  },
+
+  // 11. Dashboard học tập cá nhân (Điểm TB, thời gian TB, huy hiệu, chủ đề yếu, lịch thi)
+  getDashboard: async () => {
+    const client = await getApiClient()
+    const res = await client.get('/student/dashboard')
+    return res.data
+  },
+
+  // 12. Luyện tập chủ động theo Chủ đề & Mức độ khó
+  getPracticeOptions: async () => {
+    const client = await getApiClient()
+    const res = await client.get('/student/practice/options')
+    return res.data
+  },
+
+  generatePractice: async (params: {
+    subject_id?: number | string | null
+    topic?: string
+    difficulty?: string
+    count?: number
+  }) => {
+    const client = await getApiClient()
+    const res = await client.post('/student/practice/generate', params)
+    return res.data
+  },
+
+  submitPractice: async (payload: {
+    title?: string
+    answers: Array<{ question_id: number; selected_option_id: number | null }>
+  }) => {
+    const client = await getApiClient()
+    const res = await client.post('/student/practice/submit', payload)
+    return res.data
+  },
+
+  // 13. Ghi log cảnh báo gian lận vào DB
+  recordCheatLog: async (payload: { exam_id: number; event_type?: string; reason?: string }) => {
+    const client = await getApiClient()
+    const res = await client.post('/student/cheat-log', payload)
+    return res.data
+  },
+
+  // 14. AI Giải thích đáp án theo 3 chế độ (short / detailed / step_by_step)
+  explainQuestion: async (payload: {
+    question_content: string
+    options?: any[]
+    correct_option?: string
+    selected_option?: string
+    existing_explanation?: string
+    mode: 'short' | 'detailed' | 'step_by_step'
+  }) => {
+    const client = await getApiClient()
+    const res = await client.post('/chat/explain-question', payload)
+    return res.data
+  },
+
+  // 15. AI Phân tích lỗ hổng kiến thức & Lộ trình ôn tập cá nhân hóa
+  getStudyRoadmap: async () => {
+    const client = await getApiClient()
+    const res = await client.post('/chat/study-roadmap', {})
+    return res.data
   }
 }
 

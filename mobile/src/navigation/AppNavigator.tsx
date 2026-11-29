@@ -8,6 +8,7 @@ import { useTheme } from '../context/ThemeContext'
 import { useAuth } from '../context/AuthContext'
 
 import { LoginScreen } from '../screens/LoginScreen'
+import { DashboardScreen } from '../screens/DashboardScreen'
 import { ExamsScreen } from '../screens/ExamsScreen'
 import { ExamRoomScreen } from '../screens/ExamRoomScreen'
 import { RecoveryScreen } from '../screens/RecoveryScreen'
@@ -15,7 +16,7 @@ import { HistoryScreen } from '../screens/HistoryScreen'
 import { WalletScreen } from '../screens/WalletScreen'
 import { AIChatModal } from '../screens/AIChatModal'
 
-import { FileText, Brain, History, User, Bot, Sparkles } from 'lucide-react-native'
+import { LayoutDashboard, FileText, Brain, History, User, Bot, Sparkles } from 'lucide-react-native'
 
 const Stack = createNativeStackNavigator()
 const Tab = createBottomTabNavigator()
@@ -36,6 +37,15 @@ function MainTabNavigator() {
           tabBarLabelStyle: styles.tabLabel
         }}
       >
+        <Tab.Screen
+          name="Dashboard"
+          component={DashboardScreen}
+          options={{
+            tabBarLabel: 'Tổng quan',
+            tabBarIcon: ({ color, size }) => <LayoutDashboard size={size} color={color} />
+          }}
+        />
+
         <Tab.Screen
           name="Exams"
           component={ExamsScreen}

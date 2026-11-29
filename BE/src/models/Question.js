@@ -16,6 +16,16 @@ const Question = sequelize.define('Question', {
     type: DataTypes.INTEGER,
     allowNull: true
   },
+  topic: {
+    type: DataTypes.STRING(150),
+    allowNull: true,
+    defaultValue: null
+  },
+  difficulty: {
+    type: DataTypes.ENUM('nhan_biet', 'thong_hieu', 'van_dung', 'van_dung_cao'),
+    allowNull: false,
+    defaultValue: 'thong_hieu'
+  },
   content: {
     type: DataTypes.TEXT,
     allowNull: false

@@ -35,6 +35,33 @@ export const HistoryScreen = () => {
   // Detail Modal
   const [selectedAttempt, setSelectedAttempt] = useState<any | null>(null)
   const [isLoadingDetail, setIsLoadingDetail] = useState(false)
+  const [aiExplains, setAiExplains] = useState<Record<number, { loading?: boolean; mode?: string; text?: string }>>({})
+
+  const handleExplainHistoryQ = async (q: any, selectedOptionId: number | null, mode: 'short' | 'detailed' | 'step_by_step') => {
+    const qId = Number(q.id)
+    setAiExplains((prev) => ({ ...prev, [qId]: { ...prev[qId], loading: true, mode } }))
+    try {
+      const rightOpt = (q.options || []).find((o: any) => o.is_correct)
+      const chosenOpt = (q.options || []).find((o: any) => o.id === selectedOptionId)
+      const res = await studentApi.explainQuestion({
+        question_content: q.content,
+        options: q.options || [],
+        correct_option: rightOpt ? `${rightOpt.option_key || ''}. ${rightOpt.content}` : '',
+        selected_option: chosenOpt ? `${chosenOpt.option_key || ''}. ${chosenOpt.content}` : '',
+        existing_explanation: q.explanation || '',
+        mode
+      })
+      setAiExplains((prev) => ({
+        ...prev,
+        [qId]: { loading: false, mode, text: res?.data?.explanation || 'Không có lời giải.' }
+      }))
+    } catch {
+      setAiExplains((prev) => ({
+        ...prev,
+        [qId]: { loading: false, mode, text: 'Không thể kết nối AI lúc này.' }
+      }))
+    }
+  }
 
   const fetchHistory = async () => {
     try {
@@ -122,6 +149,23 @@ export const HistoryScreen = () => {
 
                 <Text style={styles.examTitle}>{examTitle}</Text>
 
+                {item.teacher_note ? (
+                  <View
+                    style={{
+                      marginBottom: 8,
+                      padding: 8,
+                      borderRadius: 8,
+                      backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                      borderWidth: 1,
+                      borderColor: 'rgba(245, 158, 11, 0.35)'
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, color: '#fbbf24', fontWeight: '700' }}>
+                      📝 Nhận xét GV: <Text style={{ color: colors.text, fontWeight: '400' }}>{item.teacher_note}</Text>
+                    </Text>
+                  </View>
+                ) : null}
+
                 <View style={styles.metaRow}>
                   <View style={styles.metaItem}>
                     <Calendar size={13} color={colors.textMuted} />
@@ -160,6 +204,25 @@ export const HistoryScreen = () => {
             </View>
 
             <ScrollView contentContainerStyle={{ padding: SPACING.lg, gap: SPACING.md }}>
+              {selectedAttempt.teacher_note ? (
+                <View
+                  style={{
+                    padding: 12,
+                    borderRadius: RADIUS.md,
+                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(245, 158, 11, 0.38)'
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#fbbf24', marginBottom: 4 }}>
+                    📝 NHẬN XÉT CỦA GIÁO VIÊN
+                  </Text>
+                  <Text style={{ fontSize: 13, color: colors.text, lineHeight: 19 }}>
+                    {selectedAttempt.teacher_note}
+                  </Text>
+                </View>
+              ) : null}
+
               {(selectedAttempt.details || selectedAttempt.attempt_details || []).map((d: any, idx: number) => {
                 const q = d.question || {}
                 const isRight = d.is_correct
@@ -266,6 +329,52 @@ export const HistoryScreen = () => {
                         ) : null}
                       </View>
                     ) : null}
+
+                    {/* AI 3-Mode Explanation Buttons */}
+                    <View style={{ marginTop: 10 }}>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>✨ Giải thích AI:</Text>
+                        {[
+                          { mode: 'short', label: 'Ngắn gọn' },
+                          { mode: 'detailed', label: 'Chi tiết' },
+                          { mode: 'step_by_step', label: 'Từng bước' }
+                        ].map((m) => (
+                          <TouchableOpacity
+                            key={m.mode}
+                            onPress={() => handleExplainHistoryQ(q, d.selected_option_id, m.mode as any)}
+                            style={{
+                              paddingHorizontal: 9,
+                              paddingVertical: 4,
+                              borderRadius: 6,
+                              borderWidth: 1,
+                              borderColor: 'rgba(139,124,246,0.4)',
+                              backgroundColor:
+                                aiExplains[Number(q.id)]?.mode === m.mode
+                                  ? 'rgba(139,124,246,0.28)'
+                                  : 'rgba(139,124,246,0.1)'
+                            }}
+                          >
+                            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>{m.label}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                      {aiExplains[Number(q.id)] ? (
+                        <View
+                          style={{
+                            marginTop: 8,
+                            padding: 10,
+                            borderRadius: 8,
+                            backgroundColor: 'rgba(49,213,160,0.08)',
+                            borderWidth: 1,
+                            borderColor: 'rgba(49,213,160,0.3)'
+                          }}
+                        >
+                          <Text style={{ fontSize: 12.5, color: colors.text, lineHeight: 19 }}>
+                            {aiExplains[Number(q.id)].loading ? '✨ AI đang soạn lời giải...' : aiExplains[Number(q.id)].text}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
                   </View>
                 )
               })}

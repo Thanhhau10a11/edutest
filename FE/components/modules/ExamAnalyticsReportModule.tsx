@@ -255,6 +255,33 @@ export default function ExamAnalyticsReportModule({
   const [reviewQuestion, setReviewQuestion] = useState<any | null>(null)
   const [previewStudentOMR, setPreviewStudentOMR] = useState<ExportStudentRow | null>(null)
   const [questionSortMode, setQuestionSortMode] = useState<'most_missed' | 'order'>('most_missed')
+  const [noteModalStudent, setNoteModalStudent] = useState<any | null>(null)
+  const [teacherNoteText, setTeacherNoteText] = useState('')
+  const [isSavingNote, setIsSavingNote] = useState(false)
+
+  const handleSaveTeacherNote = async () => {
+    if (!noteModalStudent) return
+    setIsSavingNote(true)
+    try {
+      await api.monitor.saveTeacherNote(
+        selectedExamId,
+        selectedClassId,
+        noteModalStudent.student_id,
+        teacherNoteText
+      )
+      setAnalytics((prev: any) => ({
+        ...prev,
+        students: (prev?.students || []).map((s: any) =>
+          s.student_id === noteModalStudent.student_id ? { ...s, teacher_note: teacherNoteText.trim() || null } : s
+        )
+      }))
+      setNoteModalStudent(null)
+    } catch (err: any) {
+      alert(err.message || 'Không thể lưu ghi chú nhận xét')
+    } finally {
+      setIsSavingNote(false)
+    }
+  }
 
   const fetchAnalytics = async () => {
     setIsLoading(true)
@@ -1059,7 +1086,7 @@ export default function ExamAnalyticsReportModule({
                 >
                   {/* Column 1: Question content & Difficulty badge */}
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
                       <strong style={{ fontSize: 13, color: '#fff' }}>Câu {q.order_index}</strong>
                       <span
                         style={{
@@ -1074,6 +1101,35 @@ export default function ExamAnalyticsReportModule({
                       >
                         {q.difficulty_level}
                       </span>
+                      {(q as any).quality_flag && (q as any).quality_flag !== 'insufficient' && (
+                        <span
+                          title={(q as any).quality_note || ''}
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 6,
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            background:
+                              (q as any).quality_flag === 'suspicious'
+                                ? 'rgba(239,68,68,0.16)'
+                                : (q as any).quality_flag === 'too_hard'
+                                ? 'rgba(245,158,11,0.16)'
+                                : (q as any).quality_flag === 'too_easy'
+                                ? 'rgba(56,189,248,0.15)'
+                                : 'rgba(49,213,160,0.14)',
+                            color:
+                              (q as any).quality_flag === 'suspicious'
+                                ? '#f87171'
+                                : (q as any).quality_flag === 'too_hard'
+                                ? '#fbbf24'
+                                : (q as any).quality_flag === 'too_easy'
+                                ? '#38bdf8'
+                                : '#31d5a0'
+                          }}
+                        >
+                          {(q as any).quality_label || 'Đạt chuẩn'}
+                        </span>
+                      )}
                       <span style={{ fontSize: 11, color: '#31d5a0', fontWeight: 700 }}>
                         Đúng: {q.correct_rate}% ({q.correct_count}/{q.total_attempts})
                       </span>
@@ -1085,6 +1141,11 @@ export default function ExamAnalyticsReportModule({
                     <div style={{ fontSize: 13, color: '#e2e8f0', lineHeight: 1.45 }}>
                       {cleanMathText(q.content)}
                     </div>
+                    {(q as any).quality_note && (q as any).quality_flag && (q as any).quality_flag !== 'good' && (q as any).quality_flag !== 'insufficient' && (
+                      <div style={{ marginTop: 6, fontSize: 11, color: '#fbbf24', opacity: 0.9 }}>
+                        💡 {(q as any).quality_note}
+                      </div>
+                    )}
                   </div>
 
                   {/* Column 2: Option A B C D Distribution Bars */}
@@ -1257,7 +1318,31 @@ export default function ExamAnalyticsReportModule({
                       {st.academic_rank || '—'}
                     </td>
                     <td style={{ padding: '12px 8px', textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', gap: 6 }}>
+                      <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNoteModalStudent(st)
+                            setTeacherNoteText((st as any).teacher_note || '')
+                          }}
+                          style={{
+                            padding: '5px 10px',
+                            borderRadius: 7,
+                            background: (st as any).teacher_note ? 'rgba(245,173,82,0.18)' : 'rgba(255,255,255,0.04)',
+                            border: `1px solid ${(st as any).teacher_note ? 'rgba(245,173,82,0.45)' : 'var(--line)'}`,
+                            color: (st as any).teacher_note ? '#fbbf24' : '#cbd5e1',
+                            fontSize: 11,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4
+                          }}
+                          title={(st as any).teacher_note ? `Nhận xét: ${(st as any).teacher_note}` : 'Ghi nhận xét cho học sinh'}
+                        >
+                          ✎ {(st as any).teacher_note ? 'Sửa nhận xét' : 'Nhận xét'}
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => setPreviewStudentOMR(st)}
@@ -1313,6 +1398,74 @@ export default function ExamAnalyticsReportModule({
           </div>
         </div>
       </section>
+
+      {/* MODAL: GHI CHÚ NHẬN XÉT GIÁO VIÊN */}
+      <AnimatePresence>
+        {noteModalStudent && (
+          <div className="result-overlay" onClick={() => setNoteModalStudent(null)}>
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="result-card"
+              onClick={(e) => e.stopPropagation()}
+              style={{ maxWidth: 480, textAlign: 'left' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <h3 style={{ margin: 0, fontSize: 17, color: '#fff' }}>Nhận xét kết quả học sinh</h3>
+                <button
+                  type="button"
+                  onClick={() => setNoteModalStudent(null)}
+                  style={{ border: 0, background: 'transparent', color: 'var(--muted)', cursor: 'pointer' }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--muted)' }}>
+                Học sinh: <strong style={{ color: '#fff' }}>{noteModalStudent.full_name}</strong> ({noteModalStudent.student_code})
+                {noteModalStudent.total_score !== null && ` · Điểm: ${Number(noteModalStudent.total_score).toFixed(2)}đ`}
+              </p>
+              <textarea
+                rows={4}
+                value={teacherNoteText}
+                onChange={(e) => setTeacherNoteText(e.target.value)}
+                placeholder="Nhập nhận xét về sự tiến bộ, điểm mạnh hoặc phần kiến thức học sinh cần ôn thêm..."
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  background: 'rgba(10,14,26,0.9)',
+                  border: '1px solid var(--line)',
+                  color: '#fff',
+                  fontSize: 13,
+                  outline: 'none',
+                  resize: 'vertical',
+                  marginBottom: 16
+                }}
+              />
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setNoteModalStudent(null)}
+                  style={{ flex: 1 }}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={isSavingNote}
+                  onClick={handleSaveTeacherNote}
+                  style={{ flex: 1.4, justifyContent: 'center' }}
+                >
+                  {isSavingNote ? 'Đang lưu...' : 'Lưu nhận xét'}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* MODAL 1: CHẾ ĐỘ CHỮA CÂU HỎI TRÊN LỚP (TEACHER REMEDIATION PRESENTATION MODAL) */}
       <AnimatePresence>

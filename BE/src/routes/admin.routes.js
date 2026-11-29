@@ -29,4 +29,10 @@ router.delete('/students/:id', AdminController.deleteStudent);
 router.patch('/students/:id/assign-class', AdminController.assignStudentToClass);
 router.post('/students/assign-class', AdminController.assignMultipleStudentsToClass);
 
+// Nhập tài khoản hàng loạt bằng Excel/CSV
+router.post('/users/import', AdminController.bulkImportUsers);
+
+// Nhật ký hoạt động hệ thống (Audit Logs)
+router.get('/audit-logs', AdminController.getAuditLogs);
+
 module.exports = router;
