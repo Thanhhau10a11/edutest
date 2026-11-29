@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -176,6 +176,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
   const [showBroadcastDrawer, setShowBroadcastDrawer] = useState(false)
   const [unreadBroadcastCount, setUnreadBroadcastCount] = useState(0)
   const [tabSwitchWarnings, setTabSwitchWarnings] = useState(0)
+  const tabSwitchWarningsRef = useRef(0)
 
   // Collapsible Student Sidebar & Exam Header State (persist in localStorage)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
@@ -520,27 +521,27 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        setTabSwitchWarnings((prev) => {
-          const nextCount = prev + 1
-          emitStudentCheatWarning({
-            examId: currentExam?.id || 1,
-            classId: (user as any)?.class_id || 1,
-            student_id: user?.id,
-            student_code: user?.code || 'HS',
-            full_name: user?.full_name || 'Học sinh',
-            reason: `Rời màn hình / chuyển tab lần thứ ${nextCount} khi đang làm đề ${currentExam?.code || ''}`,
-            warningCount: nextCount
-          })
-          setActiveBroadcastAlert({
-            id: `anti_cheat_${Date.now()}`,
-            title: 'Cảnh báo Giám sát Phòng thi',
-            message: `Hệ thống phát hiện bạn vừa rời khỏi màn hình làm bài (Lần ${nextCount}). Hành vi này đã được gửi tự động tới màn hình giám sát của Giáo viên!`,
-            level: 'urgent',
-            senderName: 'Hệ thống Giám sát Phòng thi',
-            studentId: user?.id || null,
-            timestamp: new Date().toISOString()
-          })
-          return nextCount
+        const nextCount = tabSwitchWarningsRef.current + 1
+        tabSwitchWarningsRef.current = nextCount
+        setTabSwitchWarnings(nextCount)
+
+        emitStudentCheatWarning({
+          examId: currentExam?.id || 1,
+          classId: (user as any)?.class_id || 1,
+          student_id: user?.id,
+          student_code: user?.code || 'HS',
+          full_name: user?.full_name || 'Học sinh',
+          reason: `Rời màn hình / chuyển tab lần thứ ${nextCount} khi đang làm đề ${currentExam?.code || ''}`,
+          warningCount: nextCount
+        })
+        setActiveBroadcastAlert({
+          id: `anti_cheat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          title: 'Cảnh báo Giám sát Phòng thi',
+          message: `Hệ thống phát hiện bạn vừa rời khỏi màn hình làm bài (Lần ${nextCount}). Hành vi này đã được gửi tự động tới màn hình giám sát của Giáo viên!`,
+          level: 'urgent',
+          senderName: 'Hệ thống Giám sát Phòng thi',
+          studentId: user?.id || null,
+          timestamp: new Date().toISOString()
         })
       }
     }
@@ -583,20 +584,11 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
     return () => clearInterval(timer)
   }, [activeTab, remainingSeconds])
 
-  // Request Start Exam -> Opens PIN Modal if exam requires PIN (unless PIN was already entered on this device)
+  // Request Start Exam directly (Single-Device Anti-Proxy Lock, no PIN required)
   const handleRequestStartExam = (examItem: ExamCardItem) => {
     setPinError(null)
     setDeviceLockAlert(null)
-    const cachedPin =
-      typeof window !== 'undefined' ? sessionStorage.getItem(`edutest_pin_${examItem.exam_id}`) : null
-
-    if (examItem.requires_pin !== false && !cachedPin) {
-      setPinModalExam(examItem)
-      setEnteredPin('')
-      return
-    }
-
-    handleStartExam(examItem.exam_id, cachedPin || undefined, examItem)
+    handleStartExam(examItem.exam_id, undefined, examItem)
   }
 
   // Start Exam (Strict Anti-Cheat, PIN Verification, Single-Device Lock & Randomized Questions + A-B-C-D)
@@ -662,6 +654,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
         setCurrentExam({ ...exam, is_shuffled: true, variant_code: variantCode })
         setQuestions(finalQuestions)
         setCurrentQIndex(0)
+        tabSwitchWarningsRef.current = 0
         setTabSwitchWarnings(0)
         window.history.pushState({ mode: 'testing' }, '')
         setActiveTab('testing')
@@ -2157,7 +2150,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
             <div>
               <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#fff' }}>Đề thi & Luyện tập đang mở</h2>
-              <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--muted)' }}>Các đề thi được giáo viên bộ môn phát trực tiếp cho lớp bạn (Yêu cầu mã PIN ca thi & giới hạn 1 thiết bị)</p>
+              <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--muted)' }}>Các đề thi được giáo viên bộ môn phát trực tiếp cho lớp bạn (Giới hạn 1 thiết bị duy nhất chống làm hộ bài)</p>
             </div>
 
             <button
@@ -2206,23 +2199,6 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                       <span style={{ fontSize: 10, fontWeight: 700, color: '#8b7cf6', background: 'rgba(139,124,246,0.12)', padding: '3px 8px', borderRadius: 6 }}>
                         {exam.code}
                       </span>
-                      {exam.requires_pin !== false && (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            fontSize: 10,
-                            fontWeight: 700,
-                            color: '#f5ad52',
-                            background: 'rgba(245,173,82,0.14)',
-                            padding: '3px 8px',
-                            borderRadius: 6
-                          }}
-                        >
-                          <KeyRound size={11} /> Mã PIN Ca thi
-                        </span>
-                      )}
                     </div>
 
                     {/* Status Badge */}
@@ -2292,8 +2268,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                     className="primary-button"
                     style={{ width: '100%', justifyContent: 'center', marginTop: 'auto' }}
                   >
-                    <Lock size={14} />
-                    {isCompleted ? 'Nhập PIN & Làm lại đề thi' : isInProgress ? 'Tiếp tục làm bài' : 'Nhập PIN & Bắt đầu làm bài'}
+                    {isCompleted ? 'Làm lại đề thi' : isInProgress ? 'Tiếp tục làm bài' : 'Bắt đầu làm bài'}
                     <ArrowRight size={15} />
                   </button>
                 </div>
@@ -3596,203 +3571,6 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
         </div>
       )}
 
-      {/* ==================== MODAL NHẬP MÃ PIN CA THI & KHÓA 1 THIẾT BỊ ==================== */}
-      <AnimatePresence>
-        {pinModalExam && (
-          <div className="modal-overlay" onClick={() => !isStartingExam && setPinModalExam(null)}>
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 15 }}
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                width: '100%',
-                maxWidth: 460,
-                background: 'linear-gradient(145deg, #13192b 0%, #0d1220 100%)',
-                border: '1px solid rgba(139, 124, 246, 0.45)',
-                borderRadius: 20,
-                padding: '26px 26px 22px',
-                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.65)',
-                color: '#fff'
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div
-                    style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: 12,
-                      background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                      display: 'grid',
-                      placeItems: 'center',
-                      color: '#fff',
-                      boxShadow: '0 8px 20px rgba(245, 158, 11, 0.35)'
-                    }}
-                  >
-                    <KeyRound size={22} />
-                  </div>
-                  <div>
-                    <span style={{ fontSize: 10, fontWeight: 800, color: '#fbbf24', letterSpacing: 0.6 }}>
-                      BẢO MẬT CA THI & CHỐNG THI HỘ
-                    </span>
-                    <h3 style={{ margin: '2px 0 0', fontSize: 17, fontWeight: 800 }}>
-                      Nhập Mã PIN Ca Thi
-                    </h3>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPinModalExam(null)}
-                  style={{ background: 'transparent', border: 0, color: '#94a3b8', cursor: 'pointer', padding: 4 }}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <div
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: 12,
-                  background: 'rgba(255, 255, 255, 0.03)',
-                  border: '1px solid rgba(255, 255, 255, 0.08)',
-                  marginBottom: 16
-                }}
-              >
-                <div style={{ fontSize: 11, color: '#a99bff', fontWeight: 700, marginBottom: 3 }}>
-                  {pinModalExam.code} · Thời gian: {pinModalExam.duration_minutes} phút
-                </div>
-                <div style={{ fontSize: 14, fontWeight: 700, color: '#f8fafc' }}>
-                  {pinModalExam.title}
-                </div>
-              </div>
-
-              {/* Single-Device Lock Notice */}
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 10,
-                  background: 'rgba(56, 189, 248, 0.08)',
-                  border: '1px solid rgba(56, 189, 248, 0.28)',
-                  marginBottom: 16,
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 10
-                }}
-              >
-                <Smartphone size={18} color="#38bdf8" style={{ flexShrink: 0, marginTop: 2 }} />
-                <div style={{ fontSize: 11.5, color: '#bae6fd', lineHeight: 1.45 }}>
-                  <strong style={{ color: '#fff' }}>Cơ chế khóa 1 thiết bị duy nhất:</strong> Ngay khi xác thực mã PIN, tài khoản của bạn sẽ được khóa cố định trên thiết bị <strong style={{ color: '#38bdf8' }}>{getDeviceName()}</strong>. Mọi đăng nhập mở đề từ máy thứ 2 bên ngoài sẽ bị chặn tự động để chống làm hộ bài.
-                </div>
-              </div>
-
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, fontWeight: 700, color: '#cbd5e1', marginBottom: 8 }}>
-                  <span>Mã PIN 6 chữ số do Giáo viên cung cấp:</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const defaultPin = String(((Number(pinModalExam.exam_id || 1) * 13579 + 1 * 24680 + 102938) % 900000) + 100000)
-                      setEnteredPin(defaultPin)
-                      setPinError(null)
-                    }}
-                    style={{
-                      border: '1px solid rgba(251, 191, 36, 0.35)',
-                      background: 'rgba(251, 191, 36, 0.1)',
-                      color: '#fbbf24',
-                      borderRadius: 6,
-                      padding: '2px 8px',
-                      fontSize: 10.5,
-                      fontWeight: 700,
-                      cursor: 'pointer'
-                    }}
-                    title="Điền nhanh mã PIN mặc định của ca thi (Dành cho Demo)"
-                  >
-                    ⚡ Điền PIN mẫu ({String(((Number(pinModalExam.exam_id || 1) * 13579 + 1 * 24680 + 102938) % 900000) + 100000)})
-                  </button>
-                </label>
-
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={enteredPin}
-                  onChange={(e) => {
-                    setEnteredPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))
-                    setPinError(null)
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && enteredPin.length >= 4 && !isStartingExam) {
-                      handleStartExam(pinModalExam.exam_id, enteredPin, pinModalExam)
-                    }
-                  }}
-                  placeholder="Nhập 6 chữ số (VD: 241197)"
-                  autoFocus
-                  style={{
-                    width: '100%',
-                    padding: '13px 16px',
-                    borderRadius: 12,
-                    border: pinError ? '1.5px solid #ef4444' : '1.5px solid rgba(139, 124, 246, 0.5)',
-                    background: 'rgba(10, 14, 26, 0.9)',
-                    color: '#fbbf24',
-                    fontSize: 22,
-                    fontWeight: 800,
-                    letterSpacing: 8,
-                    textAlign: 'center',
-                    outline: 'none'
-                  }}
-                />
-
-                {pinError && (
-                  <div
-                    style={{
-                      marginTop: 10,
-                      padding: '9px 12px',
-                      borderRadius: 8,
-                      background: 'rgba(239, 68, 68, 0.14)',
-                      border: '1px solid rgba(239, 68, 68, 0.4)',
-                      color: '#fca5a5',
-                      fontSize: 12,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8
-                    }}
-                  >
-                    <AlertTriangle size={15} color="#f87171" style={{ flexShrink: 0 }} />
-                    <span>{pinError}</span>
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', gap: 10 }}>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => setPinModalExam(null)}
-                  disabled={isStartingExam}
-                  style={{ flex: 1, justifyContent: 'center' }}
-                >
-                  Hủy bỏ
-                </button>
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={!enteredPin.trim() || isStartingExam}
-                  onClick={() => handleStartExam(pinModalExam.exam_id, enteredPin, pinModalExam)}
-                  style={{
-                    flex: 1.5,
-                    justifyContent: 'center',
-                    background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                    opacity: !enteredPin.trim() || isStartingExam ? 0.6 : 1
-                  }}
-                >
-                  <Lock size={15} />
-                  <span>{isStartingExam ? 'Đang xác thực...' : 'Xác nhận PIN & Mở đề'}</span>
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
       </section>
     </main>
   )

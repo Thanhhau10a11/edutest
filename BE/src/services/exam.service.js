@@ -229,14 +229,10 @@ class ExamService {
     const enrichedExams = rows.map((row) => {
       const plain = row.toJSON ? row.toJSON() : row;
       if (Array.isArray(plain.assignments)) {
-        plain.assignments = plain.assignments.map((ass) => {
-          const pinCfg = getExamPinConfig(plain.id, ass.class_id);
-          return {
-            ...ass,
-            pin_code: pinCfg.pinCode,
-            is_pin_required: pinCfg.isPinRequired
-          };
-        });
+        plain.assignments = plain.assignments.map((ass) => ({
+          ...ass,
+          is_pin_required: false
+        }));
       }
       return plain;
     });

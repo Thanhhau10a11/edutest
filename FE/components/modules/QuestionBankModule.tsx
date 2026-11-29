@@ -101,17 +101,19 @@ const DIFFICULTY_META: Record<string, { label: string; color: string; bg: string
 export default function QuestionBankModule({
   onBack,
   embedded = false,
-  onNavigateSubjectManagement
+  onNavigateSubjectManagement,
+  initialSubject
 }: {
   onBack?: () => void
   embedded?: boolean
   onNavigateSubjectManagement?: () => void
+  initialSubject?: string
 }) {
   const [questions, setQuestions] = useState<QuestionItem[]>([])
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(false)
   const [isSavingQuestion, setIsSavingQuestion] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [selectedSubject, setSelectedSubject] = useState('all')
+  const [selectedSubject, setSelectedSubject] = useState(initialSubject || 'all')
   const [selectedTopic, setSelectedTopic] = useState('all')
   const [selectedDifficulty, setSelectedDifficulty] = useState('all')
   const [selectedQuestionType, setSelectedQuestionType] = useState<'all' | QuestionKind>('all')
@@ -198,6 +200,17 @@ export default function QuestionBankModule({
     fetchSubjects()
     fetchQuestions()
   }, [])
+
+  useEffect(() => {
+    if (initialSubject && initialSubject !== 'all') {
+      setSelectedSubject(initialSubject)
+      setSelectedTopic('all')
+      setNewSubject(initialSubject)
+    } else if (initialSubject === 'all') {
+      setSelectedSubject('all')
+      setSelectedTopic('all')
+    }
+  }, [initialSubject])
 
   // Create subject handler
   const handleCreateSubject = async (e: React.FormEvent) => {

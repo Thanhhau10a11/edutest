@@ -204,7 +204,14 @@ function MainDashboardContent() {
     }
   }, [])
 
-  const handleNavigate = (tabName: string) => {
+  const [selectedBankSubject, setSelectedBankSubject] = useState<string>('all')
+
+  const handleNavigate = (tabName: string, options?: { subject?: string }) => {
+    if (options?.subject) {
+      setSelectedBankSubject(options.subject)
+    } else if (tabName === 'Ngân hàng câu hỏi') {
+      setSelectedBankSubject('all')
+    }
     setActiveNav(tabName)
     setIsMobileSidebarOpen(false)
     if (typeof window !== 'undefined') {
@@ -424,7 +431,7 @@ function MainDashboardContent() {
         const isComp = payload.status === 'completed'
         setLiveEvents(prev => [
           {
-            id: Date.now().toString(),
+            id: `status-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             title: isComp ? `${payload.full_name || 'Học sinh'} vừa nộp bài!` : `${payload.full_name || 'Học sinh'} bắt đầu làm bài`,
             desc: isComp ? `Đạt ${payload.total_score ?? 0} điểm · +${payload.earned_coins || 0} xu thưởng` : 'Đang làm trong phòng thi',
             time: 'Vừa xong',
@@ -465,16 +472,20 @@ function MainDashboardContent() {
       }
 
       const onCheatWarning = (payload: any) => {
-        setLiveEvents(prev => [
-          {
-            id: `cheat-${Date.now()}`,
-            title: `⚠️ Cảnh báo: ${payload.full_name || 'Học sinh'} (${payload.student_code || ''})`,
-            desc: `${payload.reason || 'Chuyển tab / rời màn hình làm bài'}`,
-            time: 'Tức thì',
-            type: 'amber'
-          },
-          ...prev.slice(0, 6)
-        ])
+        const eventId = payload.id || `cheat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+        setLiveEvents(prev => {
+          if (prev.some(e => e.id === eventId)) return prev
+          return [
+            {
+              id: eventId,
+              title: `⚠️ Cảnh báo: ${payload.full_name || 'Học sinh'} (${payload.student_code || ''})`,
+              desc: `${payload.reason || 'Chuyển tab / rời màn hình làm bài'}`,
+              time: 'Tức thì',
+              type: 'amber'
+            },
+            ...prev.slice(0, 6)
+          ]
+        })
       }
       
       socket.on('student_status_update', onStudentUpdate)
@@ -501,7 +512,7 @@ function MainDashboardContent() {
       await api.exams.toggleClass(selectedExamId, { class_id: selectedClassId, is_open: nextState })
       setLiveEvents(prev => [
         {
-          id: Date.now().toString(),
+          id: `toggle-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           title: `Lớp ${currentClass?.name || ''}: ${nextState ? 'Đã mở phát đề' : 'Đã khóa bài thi'}`,
           desc: `Đề thi: ${currentExam?.code || ''}`,
           time: 'Vừa xong',
@@ -537,7 +548,7 @@ function MainDashboardContent() {
     if (customMsg === undefined) setQuickBroadcastText('')
     setLiveEvents(prev => [
       {
-        id: `bc-${Date.now()}`,
+        id: `bc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         title: `📢 Đã phát thông báo tới Lớp ${currentClass?.name || '10A1'}`,
         desc: msg,
         time: 'Vừa xong',
@@ -980,103 +991,46 @@ function MainDashboardContent() {
               </div>
             </section>
 
-            {/* LIVE TEACHER-STUDENT BROADCAST QUICK BAR */}
+            {/* LIVE TEACHER-STUDENT BROADCAST QUICK BAR (CLEAN & MINIMAL) */}
             <div
+              className="panel"
               style={{
                 marginBottom: 18,
-                padding: '12px 16px',
-                borderRadius: 13,
-                background: 'linear-gradient(135deg, rgba(139, 124, 246, 0.1) 0%, rgba(16, 20, 32, 0.9) 100%)',
-                border: '1px solid rgba(139, 124, 246, 0.3)',
+                padding: '14px 18px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 10
+                gap: 12
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 700, color: '#fff' }}>
-                  <Bell size={15} color="#f5ad52" />
-                  <span>Kênh phát thông báo & Cảnh báo tức thì tới phòng thi ({currentClass?.name || '10A1'})</span>
-                  <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 5, background: 'rgba(49,213,160,0.12)', color: '#34d399', border: '1px solid rgba(49,213,160,0.3)' }}>
-                    🔀 Đã bật trộn ngẫu nhiên câu hỏi & đáp án A-B-C-D
-                  </span>
-
-                  {/* 6-Digit PIN Badge on Overview */}
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      fontSize: 11,
-                      padding: '2px 9px',
-                      borderRadius: 6,
-                      background: 'rgba(245,158,11,0.15)',
-                      color: '#fbbf24',
-                      border: '1px solid rgba(245,158,11,0.4)',
-                      fontWeight: 800
-                    }}
-                  >
-                    <KeyRound size={12} />
-                    <span>MÃ PIN CA THI:</span>
-                    <strong style={{ fontFamily: 'monospace', fontSize: 13, letterSpacing: 2, color: '#fde68a' }}>
-                      {overviewPinCode}
-                    </strong>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const res = await api.monitor.updateExamPin(selectedExamId, selectedClassId, { regenerate: true, isPinRequired: true })
-                          if (res.data?.pinCode) setOverviewPinCode(res.data.pinCode)
-                        } catch {
-                          setOverviewPinCode(String(Math.floor(100000 + Math.random() * 900000)))
-                        }
-                      }}
-                      style={{
-                        border: 0,
-                        background: 'rgba(255,255,255,0.12)',
-                        color: '#fff',
-                        borderRadius: 4,
-                        padding: '1px 6px',
-                        fontSize: 9.5,
-                        fontWeight: 700,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      Đổi PIN
-                    </button>
-                  </span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>
+                  <Bell size={16} color="#f5ad52" />
+                  <span>Phát thông báo nhanh tới {currentClass?.name || 'Lớp 10A1'}</span>
                 </div>
 
-                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    onClick={() => handleSendQuickBroadcast(`🔑 MÃ PIN CA THI HIỆN TẠI: ${overviewPinCode} — Các em nhập đúng 6 số này để mở đề thi (Giới hạn 1 thiết bị / 1 tài khoản).`, 'info')}
-                    style={{ padding: '4px 9px', borderRadius: 6, border: '1px solid rgba(56,189,248,0.4)', background: 'rgba(56,189,248,0.14)', color: '#38bdf8', fontSize: 10, fontWeight: 700 }}
-                  >
-                    🔑 Phát PIN ({overviewPinCode}) cho lớp
-                  </button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     onClick={() => handleSendQuickBroadcast('⏰ Còn 5 phút làm bài, các em kiểm tra lại đáp án trước khi nộp!', 'warning')}
-                    style={{ padding: '4px 9px', borderRadius: 6, border: '1px solid rgba(245,173,82,0.35)', background: 'rgba(245,173,82,0.1)', color: '#fbbf24', fontSize: 10, fontWeight: 600 }}
+                    style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid rgba(245,158,11,0.4)', background: 'rgba(245,158,11,0.12)', color: '#d97706', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}
                   >
                     ⏰ Nhắc còn 5 phút
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSendQuickBroadcast('⚠️ Yêu cầu toàn bộ học sinh tập trung làm bài, không trao đổi hay nhìn màn hình bạn bên cạnh!', 'urgent')}
-                    style={{ padding: '4px 9px', borderRadius: 6, border: '1px solid rgba(239,68,68,0.35)', background: 'rgba(239,68,68,0.12)', color: '#f87171', fontSize: 10, fontWeight: 600 }}
+                    style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid rgba(239,68,68,0.4)', background: 'rgba(239,68,68,0.12)', color: '#ef4444', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}
                   >
-                    🚨 Cảnh báo trật tự & chống nhìn bài
+                    🚨 Cảnh báo trật tự
                   </button>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                 <select
                   value={quickBroadcastLevel}
                   onChange={(e) => setQuickBroadcastLevel(e.target.value as any)}
-                  style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--line)', background: '#121727', color: '#fff', fontSize: 11, outline: 'none' }}
+                  style={{ padding: '10px 12px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--bg)', color: 'var(--text)', fontSize: 13, fontWeight: 600, outline: 'none' }}
                 >
                   <option value="info">📢 Thông báo</option>
                   <option value="warning">⏰ Nhắc nhở</option>
@@ -1091,22 +1045,22 @@ function MainDashboardContent() {
                       handleSendQuickBroadcast()
                     }
                   }}
-                  placeholder={`Nhập thông báo / cảnh báo gửi ngay tới màn hình học sinh lớp ${currentClass?.name || '10A1'}...`}
-                  style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid rgba(139,124,246,0.3)', background: 'rgba(10,13,24,0.85)', color: '#fff', fontSize: 12, outline: 'none' }}
+                  placeholder={`Nhập thông báo gửi ngay tới màn hình học sinh ${currentClass?.name || 'Lớp 10A1'}...`}
+                  style={{ flex: 1, minWidth: 220, padding: '10px 14px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--bg)', color: 'var(--text)', fontSize: 13.5, outline: 'none' }}
                 />
                 <button
                   type="button"
                   onClick={() => handleSendQuickBroadcast()}
                   disabled={!quickBroadcastText.trim()}
                   className="primary-button"
-                  style={{ padding: '8px 14px', fontSize: 11, opacity: !quickBroadcastText.trim() ? 0.5 : 1 }}
+                  style={{ padding: '10px 18px', fontSize: 13, opacity: !quickBroadcastText.trim() ? 0.55 : 1 }}
                 >
                   Phát thông báo
                 </button>
               </div>
 
               {broadcastFeedback && (
-                <div style={{ fontSize: 11, color: '#34d399', fontWeight: 600 }}>
+                <div style={{ fontSize: 13, color: '#10b981', fontWeight: 600 }}>
                   {broadcastFeedback}
                 </div>
               )}
@@ -1255,10 +1209,10 @@ function MainDashboardContent() {
             <div className="dashboard-grid">
               {/* Left Panel: Real-time Students Progress */}
               <section className="panel students-panel">
-                <div className="panel-header">
+                <div className="panel-header" style={{ flexWrap: 'wrap', gap: 12 }}>
                   <div>
-                    <h2>Tiến độ học sinh lớp {currentClass?.name || '10A1'}</h2>
-                    <p>Theo dõi đề: {currentExam?.title || ''} · Cập nhật trực tiếp</p>
+                    <h2>Tiến độ học sinh {currentClass?.name || 'Lớp 10A1'}</h2>
+                    <p>Đề thi: {currentExam?.title || 'Chưa chọn'} · Cập nhật trực tiếp</p>
                   </div>
                   <div className="panel-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <button
@@ -1274,18 +1228,18 @@ function MainDashboardContent() {
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
-                        padding: '6px 11px',
+                        padding: '7px 12px',
                         borderRadius: 8,
-                        background: 'rgba(16,185,129,0.15)',
+                        background: 'rgba(16,185,129,0.14)',
                         border: '1px solid rgba(16,185,129,0.4)',
-                        color: '#34d399',
-                        fontSize: 11,
+                        color: '#10b981',
+                        fontSize: 12.5,
                         fontWeight: 700,
                         cursor: 'pointer'
                       }}
                       title="Xuất Bảng điểm cả lớp ra file Excel chuẩn Bộ GD&ĐT"
                     >
-                      <FileSpreadsheet size={13} /> Xuất Excel Bộ GD&ĐT
+                      <FileSpreadsheet size={14} /> Excel
                     </button>
 
                     <button
@@ -1301,18 +1255,18 @@ function MainDashboardContent() {
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
-                        padding: '6px 11px',
+                        padding: '7px 12px',
                         borderRadius: 8,
-                        background: 'rgba(139,124,246,0.16)',
+                        background: 'rgba(139,124,246,0.14)',
                         border: '1px solid rgba(139,124,246,0.4)',
-                        color: '#c4b5fd',
-                        fontSize: 11,
+                        color: '#8b7cf6',
+                        fontSize: 12.5,
                         fontWeight: 700,
                         cursor: 'pointer'
                       }}
                       title="Xuất Bảng điểm ra file PDF chuẩn Bộ GD&ĐT"
                     >
-                      <Printer size={13} /> Xuất PDF
+                      <Printer size={14} /> PDF
                     </button>
 
                     <button
@@ -1322,22 +1276,22 @@ function MainDashboardContent() {
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
-                        padding: '6px 11px',
+                        padding: '7px 12px',
                         borderRadius: 8,
-                        background: 'rgba(245,173,82,0.15)',
-                        border: '1px solid rgba(245,173,82,0.4)',
-                        color: '#f5ad52',
-                        fontSize: 11,
+                        background: 'rgba(245,158,11,0.14)',
+                        border: '1px solid rgba(245,158,11,0.4)',
+                        color: '#d97706',
+                        fontSize: 12.5,
                         fontWeight: 700,
                         cursor: 'pointer'
                       }}
-                      title="Xem Biểu đồ phổ điểm hình chuông & Thống kê câu sai nhiều nhất"
+                      title="Xem Biểu đồ phổ điểm & Thống kê câu sai nhiều nhất"
                     >
-                      <BarChart3 size={13} /> Phổ điểm & Câu hay sai
+                      <BarChart3 size={14} /> Phổ điểm
                     </button>
 
                     <div className="search-box">
-                      <Search size={14} />
+                      <Search size={15} />
                       <input
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
@@ -1349,13 +1303,13 @@ function MainDashboardContent() {
                       onClick={() => handleNavigate('Giám sát trực tiếp')}
                       title="Mở toàn màn hình Giám sát trực tiếp"
                     >
-                      <ExternalLink size={15} />
+                      <ExternalLink size={16} />
                     </button>
                   </div>
                 </div>
 
                 {/* Status Filter Tabs */}
-                <div style={{ display: 'flex', gap: 6, padding: '0 19px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                <div style={{ display: 'flex', gap: 8, padding: '0 19px 14px', borderBottom: '1px solid var(--line)', flexWrap: 'wrap' }}>
                   {[
                     { key: 'all', label: `Tất cả (${students.length})` },
                     { key: 'completed', label: `Đã xong (${stats.completed_count})` },
@@ -1366,13 +1320,13 @@ function MainDashboardContent() {
                       key={tab.key}
                       onClick={() => setStatusFilter(tab.key as any)}
                       style={{
-                        background: statusFilter === tab.key ? 'rgba(139,124,246,0.18)' : 'rgba(255,255,255,0.03)',
-                        border: `1px solid ${statusFilter === tab.key ? 'rgba(139,124,246,0.4)' : 'rgba(255,255,255,0.06)'}`,
-                        color: statusFilter === tab.key ? '#fff' : '#8891a9',
-                        padding: '4px 10px',
-                        borderRadius: 7,
-                        fontSize: 10,
-                        fontWeight: statusFilter === tab.key ? 600 : 400,
+                        background: statusFilter === tab.key ? 'rgba(139,124,246,0.18)' : 'transparent',
+                        border: `1px solid ${statusFilter === tab.key ? '#8b7cf6' : 'var(--line)'}`,
+                        color: statusFilter === tab.key ? '#8b7cf6' : 'var(--muted)',
+                        padding: '6px 12px',
+                        borderRadius: 8,
+                        fontSize: 12.5,
+                        fontWeight: statusFilter === tab.key ? 700 : 500,
                         cursor: 'pointer',
                         transition: 'all 0.15s ease'
                       }}
@@ -1482,8 +1436,8 @@ function MainDashboardContent() {
 
                 <div className="activity-list">
                   {liveEvents.length > 0 ? (
-                    liveEvents.map(evt => (
-                      <div className="activity-item" key={evt.id}>
+                    liveEvents.map((evt, idx) => (
+                      <div className="activity-item" key={evt.id ? `${evt.id}-${idx}` : `live-evt-${idx}`}>
                         <div className={`activity-icon ${evt.type}`}>
                           {evt.type === 'emerald' ? <Check size={14} /> : evt.type === 'amber' ? <Clock3 size={14} /> : <Radio size={14} />}
                         </div>
@@ -1602,12 +1556,13 @@ function MainDashboardContent() {
           <SubjectManagementModule
             embedded
             onBack={() => handleNavigate('Tổng quan')}
-            onSelectSubject={() => handleNavigate('Ngân hàng câu hỏi')}
+            onSelectSubject={(subjectName) => handleNavigate('Ngân hàng câu hỏi', { subject: subjectName })}
           />
         )}
         {activeNav === 'Ngân hàng câu hỏi' && (
           <QuestionBankModule
             embedded
+            initialSubject={selectedBankSubject}
             onBack={() => handleNavigate('Tổng quan')}
             onNavigateSubjectManagement={() => handleNavigate('Quản lý môn học')}
           />

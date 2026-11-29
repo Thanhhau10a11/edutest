@@ -109,12 +109,12 @@ const initSocket = (httpServer) => {
       }
 
       if (examId && classId) {
-        io.to(`exam_${examId}_class_${classId}`).emit('student_cheat_warning', alertData);
-      }
-      if (classId) {
+        io.to(`exam_${examId}_class_${classId}`).to(`class_${classId}`).emit('student_cheat_warning', alertData);
+      } else if (classId) {
         io.to(`class_${classId}`).emit('student_cheat_warning', alertData);
+      } else {
+        io.emit('student_cheat_warning', alertData);
       }
-      io.emit('student_cheat_warning', alertData);
     });
 
     // Rời phòng

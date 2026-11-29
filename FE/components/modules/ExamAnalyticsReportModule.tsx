@@ -249,6 +249,7 @@ export default function ExamAnalyticsReportModule({
   embedded = false
 }: ExamAnalyticsReportModuleProps) {
   const { isDark } = useTheme()
+  const [hasPickedClass, setHasPickedClass] = useState(false)
   const [analytics, setAnalytics] = useState<any>(FALLBACK_ANALYTICS)
   const [isLoading, setIsLoading] = useState(false)
   const [selectedBinRange, setSelectedBinRange] = useState<string | null>(null)
@@ -299,8 +300,9 @@ export default function ExamAnalyticsReportModule({
   }
 
   useEffect(() => {
+    if (!hasPickedClass) return
     fetchAnalytics()
-  }, [selectedExamId, selectedClassId])
+  }, [selectedExamId, selectedClassId, hasPickedClass])
 
   const examInfo: ExportExamInfo = analytics?.exam || FALLBACK_ANALYTICS.exam
   const classInfo: ExportClassroomInfo = analytics?.classroom || FALLBACK_ANALYTICS.classroom
@@ -441,11 +443,19 @@ export default function ExamAnalyticsReportModule({
               <BarChart3 size={15} /> PHÂN TÍCH PHỔ ĐIỂM HÌNH CHUÔNG & XUẤT BÁO CÁO CHUẨN BỘ GD&ĐT
             </div>
             <h1 style={{ margin: '6px 0 4px', fontSize: 23, fontWeight: 800, color: isDark ? '#fff' : '#0f172a' }}>
-              {examInfo.title} · Lớp {classInfo.name}
+              {hasPickedClass
+                ? `${examInfo.title} · ${classInfo.name}`
+                : 'Phổ điểm & Báo cáo theo lớp'}
             </h1>
-            <p style={{ margin: 0, fontSize: 12.5, color: isDark ? '#9ba4b5' : '#475569' }}>
-              Mã đề gốc: <strong style={{ color: isDark ? '#c4b5fd' : '#6d5be2' }}>{examInfo.code}</strong> · Thời lượng:{' '}
-              <strong>{examInfo.duration_minutes} phút</strong> · Tự động thống kê độ khó từng câu hỏi & xuất Bảng điểm / Phiếu OMR 1-Click.
+            <p style={{ margin: 0, fontSize: 13, color: isDark ? '#9ba4b5' : '#475569' }}>
+              {hasPickedClass ? (
+                <>
+                  Mã đề gốc: <strong style={{ color: isDark ? '#c4b5fd' : '#6d5be2' }}>{examInfo.code}</strong> · Thời lượng:{' '}
+                  <strong>{examInfo.duration_minutes} phút</strong> · Thống kê độ khó từng câu hỏi & xuất Bảng điểm chuẩn Bộ GD&ĐT.
+                </>
+              ) : (
+                'Vui lòng chọn đề thi và lớp cần xem để hiển thị biểu đồ phổ điểm, câu hỏi hay sai và bảng điểm chi tiết.'
+              )}
             </p>
           </div>
 
@@ -461,7 +471,7 @@ export default function ExamAnalyticsReportModule({
                   background: isDark ? 'rgba(255,255,255,0.05)' : '#ffffff',
                   border: '1px solid var(--line)',
                   color: isDark ? '#fff' : '#0f172a',
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: 600
                 }}
               >
@@ -475,25 +485,37 @@ export default function ExamAnalyticsReportModule({
 
             {classrooms.length > 0 && onSelectClass && (
               <select
-                value={selectedClassId}
-                onChange={(e) => onSelectClass(Number(e.target.value))}
+                value={hasPickedClass ? selectedClassId : ''}
+                onChange={(e) => {
+                  const val = Number(e.target.value)
+                  if (val) {
+                    setHasPickedClass(true)
+                    onSelectClass(val)
+                  }
+                }}
                 style={{
                   padding: '9px 12px',
                   borderRadius: 10,
                   background: isDark ? 'rgba(255,255,255,0.05)' : '#ffffff',
-                  border: '1px solid var(--line)',
+                  border: hasPickedClass ? '1px solid var(--line)' : '1.5px solid #8b7cf6',
                   color: isDark ? '#fff' : '#0f172a',
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: 600
                 }}
               >
+                <option value="" disabled style={{ background: isDark ? '#111827' : '#ffffff', color: '#94a3b8' }}>
+                  -- Chọn lớp cần xem --
+                </option>
                 {classrooms.map((cls) => (
                   <option key={cls.id} value={cls.id} style={{ background: isDark ? '#111827' : '#ffffff', color: isDark ? '#fff' : '#0f172a' }}>
-                    Lớp {cls.name}
+                    {cls.name}
                   </option>
                 ))}
               </select>
             )}
+
+            {hasPickedClass && (
+              <>
 
             <button
               type="button"
@@ -592,11 +614,73 @@ export default function ExamAnalyticsReportModule({
             >
               <RefreshCw size={15} className={isLoading ? 'spin' : ''} />
             </button>
+              </>
+            )}
           </div>
         </div>
 
+        {!hasPickedClass ? (
+          <div
+            className="panel"
+            style={{
+              padding: '44px 24px',
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 14
+            }}
+          >
+            <div
+              style={{
+                width: 56,
+                height: 56,
+                borderRadius: 16,
+                background: 'rgba(139,124,246,0.14)',
+                color: '#8b7cf6',
+                display: 'grid',
+                placeItems: 'center'
+              }}
+            >
+              <BarChart3 size={28} />
+            </div>
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text)' }}>
+              Chọn lớp học để xem Phổ điểm & Báo cáo chi tiết
+            </h2>
+            <p style={{ margin: 0, fontSize: 13.5, color: 'var(--muted)', maxWidth: 480, lineHeight: 1.5 }}>
+              Bấm chọn một lớp bên dưới (hoặc chọn ở danh sách phía trên) để hiển thị biểu đồ đường cong chuẩn, câu hỏi học sinh hay sai và xuất báo cáo.
+            </p>
+            {classrooms.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 8 }}>
+                {classrooms.map((cls) => (
+                  <button
+                    key={cls.id}
+                    type="button"
+                    onClick={() => {
+                      setHasPickedClass(true)
+                      onSelectClass?.(cls.id)
+                    }}
+                    style={{
+                      padding: '10px 18px',
+                      borderRadius: 10,
+                      border: '1px solid rgba(139,124,246,0.4)',
+                      background: 'rgba(139,124,246,0.1)',
+                      color: isDark ? '#c4b5fd' : '#5b4bc4',
+                      fontSize: 13.5,
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {cls.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
         {/* KPI SUMMARY CARDS */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 22 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 14, marginBottom: 22 }}>
           <div className="panel" style={{ padding: '16px 18px' }}>
             <span style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 700 }}>ĐIỂM TRUNG BÌNH (μ)</span>
             <div style={{ fontSize: 26, fontWeight: 800, color: '#a78bfa', margin: '6px 0 2px' }}>
@@ -1397,6 +1481,8 @@ export default function ExamAnalyticsReportModule({
             </table>
           </div>
         </div>
+          </>
+        )}
       </section>
 
       {/* MODAL: GHI CHÚ NHẬN XÉT GIÁO VIÊN */}

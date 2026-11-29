@@ -102,9 +102,9 @@
       "classId": 1,
       "deviceId": "DEV-ZIHJDX-3FM7",
       "deviceName": "Edge trên Windows (DEV-ZIHJDX)",
-      "lockedAt": "2026-11-29T01:38:35.465Z",
-      "lastActiveAt": "2026-11-29T01:39:03.758Z",
-      "status": "completed"
+      "lockedAt": "2026-11-29T04:22:01.826Z",
+      "lastActiveAt": "2026-11-29T04:22:01.826Z",
+      "status": "locked"
     }
   },
   "studentRecovery": {

@@ -230,6 +230,7 @@ export default function SubjectManagementModule({
                 <motion.div
                   key={sub.id}
                   whileHover={{ y: -3 }}
+                  onClick={() => onSelectSubject?.(sub.name)}
                   style={{
                     background: 'rgba(18,23,39,0.85)',
                     border: '1px solid var(--line)',
@@ -240,7 +241,8 @@ export default function SubjectManagementModule({
                     justifyContent: 'space-between',
                     gap: 16,
                     position: 'relative',
-                    overflow: 'hidden'
+                    overflow: 'hidden',
+                    cursor: onSelectSubject ? 'pointer' : 'default'
                   }}
                 >
                   {/* Color Accent Pill Banner */}
@@ -274,7 +276,10 @@ export default function SubjectManagementModule({
 
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button
-                          onClick={() => handleOpenEdit(sub)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleOpenEdit(sub)
+                          }}
                           style={{
                             background: 'rgba(255,255,255,0.05)',
                             border: '1px solid var(--line)',
@@ -293,7 +298,10 @@ export default function SubjectManagementModule({
                         </button>
 
                         <button
-                          onClick={() => handleDeleteSubject(sub)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleDeleteSubject(sub)
+                          }}
                           style={{
                             background: 'rgba(239,95,112,0.1)',
                             border: '1px solid rgba(239,95,112,0.3)',

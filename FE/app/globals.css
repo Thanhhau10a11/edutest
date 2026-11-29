@@ -1943,6 +1943,276 @@ html[data-theme="light"] .student-header-expand-btn:hover {
   color: #4338ca;
 }
 
+/* ==========================================================================
+   GLOBAL TYPOGRAPHY, SPACING & READABILITY UPGRADE (CLEAN & MINIMAL)
+   ========================================================================== */
+.panel-header {
+  padding: 18px 20px 16px;
+  gap: 12px;
+}
+
+.panel-header h2,
+.section-title h2 {
+  font-size: 16.5px;
+  font-weight: 700;
+}
+
+.panel-header p,
+.section-title p {
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.search-box {
+  padding: 8px 12px;
+  border-radius: 9px;
+}
+
+.search-box input {
+  font-size: 13px;
+  width: 170px;
+}
+
+.table-head {
+  padding: 11px 20px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.student-list {
+  padding: 0 20px;
+}
+
+.student-row {
+  min-height: 66px;
+  font-size: 13.5px;
+}
+
+.student-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.student-name strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.student-name span,
+.row-submitted {
+  font-size: 12px;
+}
+
+.status-badge {
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  gap: 6px;
+}
+
+.score strong {
+  font-size: 15px;
+}
+
+.score span {
+  font-size: 12px;
+}
+
+.row-time {
+  font-size: 13px;
+}
+
+.table-footer {
+  padding: 14px 20px;
+  font-size: 12.5px;
+}
+
+.table-footer button,
+.text-button {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.activity-live {
+  font-size: 11px;
+}
+
+.activity-item {
+  padding: 13px 0;
+  gap: 11px;
+}
+
+.activity-item strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.activity-item span {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.activity-item time {
+  font-size: 11.5px;
+}
+
+.activity-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.health-card {
+  font-size: 12px;
+  padding: 11px 14px;
+}
+
+.metric-top {
+  font-size: 12px;
+}
+
+.metric-detail {
+  font-size: 12.5px;
+}
+
+.metric-label {
+  font-size: 12px !important;
+}
+
+.metric-subtext {
+  font-size: 12.5px !important;
+}
+
+.metric-pill-tag {
+  font-size: 11.5px !important;
+  padding: 3px 9px !important;
+}
+
+.nav-item {
+  font-size: 13.5px;
+  padding: 10px 12px;
+}
+
+.nav-section-title {
+  font-size: 11px;
+}
+
+.primary-button,
+.secondary-button {
+  font-size: 13px;
+  padding: 9px 15px;
+}
+
+.select-control select {
+  font-size: 13px;
+}
+
+html[data-theme="light"] .panel-header p,
+html[data-theme="light"] .section-title p,
+html[data-theme="light"] .student-name span,
+html[data-theme="light"] .row-submitted,
+html[data-theme="light"] .activity-item span,
+html[data-theme="light"] .table-head {
+  color: #475569;
+}
+
+html[data-theme="light"] .row-time,
+html[data-theme="light"] .activity-item strong,
+html[data-theme="light"] .student-name strong {
+  color: #0f172a;
+}
+
+/* ==========================================================================
+   PREVENT HORIZONTAL OVERFLOW & RESPONSIVE GRID SAFETY
+   (Use overflow-x: clip instead of hidden so position: sticky on .sidebar & .topbar works!)
+   ========================================================================== */
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+.app-shell {
+  max-width: 100%;
+}
+
+.main-content {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.content-wrap {
+  width: 100%;
+  max-width: 1450px;
+  box-sizing: border-box;
+}
+
+.topbar {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.monitor-header {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.monitor-controls {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.metrics-grid-refined,
+.metrics-grid {
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)) !important;
+  max-width: 100%;
+}
+
+.metric-card-refined,
+.metric-card {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.metric-bottom-bar {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.metric-subtext {
+  white-space: normal;
+  word-break: break-word;
+}
+
+.panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dashboard-grid {
+  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 0.75fr);
+  max-width: 100%;
+}
+
+@media (max-width: 1280px) {
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+  .activity-panel {
+    display: block;
+  }
+}
+
+.students-panel {
+  overflow-x: auto;
+}
+
+
+
 
 
 

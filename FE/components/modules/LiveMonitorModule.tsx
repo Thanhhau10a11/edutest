@@ -366,7 +366,7 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
 
         setLiveEvents((prev) => [
           {
-            id: Date.now().toString(),
+            id: `status-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             title: eventTitle,
             desc: eventDesc,
             time: 'Vừa xong',
@@ -383,28 +383,36 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
       }
 
       const onCheatWarning = (payload: any) => {
+        const eventId = payload.id || `cheat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+
+        setLiveEvents((prev) => {
+          if (prev.some((e) => e.id === eventId)) return prev
+          return [
+            {
+              id: eventId,
+              title: `⚠️ Cảnh báo: ${payload.full_name || 'Học sinh'} (${payload.student_code || ''})`,
+              desc: `${payload.reason || 'Rời màn hình / chuyển tab khi đang thi'} (Lần ${payload.warningCount || 1})`,
+              time: 'Tức thì',
+              type: 'rose'
+            },
+            ...prev.slice(0, 9)
+          ]
+        })
+
         setStudentList((prev) =>
           prev.map((s) => {
             if (s.id === payload.student_id?.toString() || s.code === payload.student_code) {
+              const incomingCount = Number(payload.warningCount)
               return {
                 ...s,
-                cheatWarnings: (s.cheatWarnings || 0) + 1
+                cheatWarnings: Number.isFinite(incomingCount) && incomingCount > (s.cheatWarnings || 0)
+                  ? incomingCount
+                  : (s.cheatWarnings || 0) + 1
               }
             }
             return s
           })
         )
-
-        setLiveEvents((prev) => [
-          {
-            id: `cheat-${Date.now()}`,
-            title: `⚠️ Cảnh báo: ${payload.full_name || 'Học sinh'} (${payload.student_code || ''})`,
-            desc: `${payload.reason || 'Rời màn hình / chuyển tab khi đang thi'} (Lần ${payload.warningCount || 1})`,
-            time: 'Tức thì',
-            type: 'rose'
-          },
-          ...prev.slice(0, 9)
-        ])
       }
 
       socket.on('connect', onConnect)
@@ -471,7 +479,7 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
 
       setLiveEvents((prev) => [
         {
-          id: `bc-${Date.now()}`,
+          id: `bc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           title: studentToUse
             ? `📢 Đã gửi cảnh báo tới ${studentToUse.name}`
             : `📢 Đã phát thông báo toàn phòng thi`,
@@ -760,319 +768,134 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
           </button>
         </div>
 
-        {/* EXAM SESSION PIN & SINGLE-DEVICE ANTI-PROXY LOCK PANEL */}
+        {/* 5 KPI Metric Cards (Priority View) */}
+        <div className="metrics-grid">
+          <motion.div whileHover={{ y: -3 }} className="metric-card">
+            <div className="metric-top"><span>TỔNG SĨ SỐ</span><Users size={18} /></div>
+            <div className="metric-value">{summary.total}</div>
+            <div className="metric-detail">100% học sinh trong lớp</div>
+          </motion.div>
+
+          <motion.div whileHover={{ y: -3 }} className="metric-card success">
+            <div className="metric-top"><span>ĐÃ NỘP BÀI</span><Check size={18} /></div>
+            <div className="metric-value" style={{ color: '#10b981' }}>{summary.completed}</div>
+            <div className="metric-detail">Đã hoàn thành và có điểm</div>
+          </motion.div>
+
+          <motion.div whileHover={{ y: -3 }} className="metric-card warning">
+            <div className="metric-top"><span>ĐANG LÀM BÀI</span><Clock3 size={18} /></div>
+            <div className="metric-value" style={{ color: '#f59e0b' }}>{summary.inProgress}</div>
+            <div className="metric-detail">Đang làm trong phòng thi</div>
+          </motion.div>
+
+          <motion.div whileHover={{ y: -3 }} className="metric-card muted">
+            <div className="metric-top"><span>CHƯA MỞ ĐỀ</span><Radio size={18} /></div>
+            <div className="metric-value" style={{ color: 'var(--muted)' }}>{summary.notStarted}</div>
+            <div className="metric-detail">Chưa bấm vào đề thi</div>
+          </motion.div>
+
+          <motion.div whileHover={{ y: -3 }} className="metric-card chart">
+            <div className="metric-top"><span>ĐIỂM TRUNG BÌNH</span><Activity size={18} /></div>
+            <div className="metric-value" style={{ color: '#8b7cf6' }}>{summary.avgScore} <span style={{ fontSize: 15 }}>/10</span></div>
+            <div className="metric-detail">Dựa trên các bài đã nộp</div>
+          </motion.div>
+        </div>
+
+        {/* COMPACT LIVE BROADCAST & SINGLE-DEVICE STATUS BAR */}
         <div
+          className="panel"
           style={{
             marginBottom: 20,
             padding: '16px 20px',
-            borderRadius: 15,
-            background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(18, 23, 39, 0.94) 100%)',
-            border: '1px solid rgba(245, 158, 11, 0.38)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 16
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-            <div
-              style={{
-                width: 42,
-                height: 42,
-                borderRadius: 12,
-                background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                display: 'grid',
-                placeItems: 'center',
-                color: '#fff',
-                boxShadow: '0 6px 18px rgba(245, 158, 11, 0.35)'
-              }}
-            >
-              <KeyRound size={20} />
-            </div>
-
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: 14, color: '#fff' }}>
-                  Mã PIN Ca Thi & Khóa 1 Thiết Bị Duy Nhất (Chống Làm Hộ Bài)
-                </strong>
-                <span
-                  style={{
-                    fontSize: 9.5,
-                    fontWeight: 800,
-                    padding: '2px 8px',
-                    borderRadius: 6,
-                    background: pinConfig.isPinRequired ? 'rgba(16, 185, 129, 0.16)' : 'rgba(148, 163, 184, 0.15)',
-                    color: pinConfig.isPinRequired ? '#34d399' : '#94a3b8',
-                    border: `1px solid ${pinConfig.isPinRequired ? 'rgba(16, 185, 129, 0.35)' : 'rgba(148, 163, 184, 0.3)'}`
-                  }}
-                >
-                  {pinConfig.isPinRequired ? '🔒 ĐANG YÊU CẦU MÃ PIN & KHÓA 1 MÁY' : 'ĐÃ TẮT YÊU CẦU PIN'}
-                </span>
-              </div>
-              <p style={{ margin: '3px 0 0', fontSize: 11.5, color: '#cbd5e1' }}>
-                Cung cấp mã PIN bên dưới cho học sinh tại phòng thi. Mỗi tài khoản chỉ được mở đề trên <strong>1 thiết bị duy nhất</strong> tại một thời điểm.
-              </p>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            {/* 6-digit PIN Display */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '7px 14px',
-                borderRadius: 10,
-                background: 'rgba(10, 14, 26, 0.9)',
-                border: '1.5px solid rgba(251, 191, 36, 0.5)'
-              }}
-            >
-              <span style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 700 }}>MÃ PIN CA THI:</span>
-              <strong
-                style={{
-                  fontSize: 20,
-                  fontWeight: 900,
-                  letterSpacing: 4,
-                  color: '#fbbf24',
-                  fontFamily: 'monospace'
-                }}
-              >
-                {pinConfig.pinCode}
-              </strong>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(pinConfig.pinCode)
-                  setBroadcastBannerToast(`📋 Đã sao chép mã PIN ca thi: ${pinConfig.pinCode}`)
-                  setTimeout(() => setBroadcastBannerToast(null), 2500)
-                }}
-                style={{
-                  border: 0,
-                  background: 'rgba(255,255,255,0.08)',
-                  color: '#e2e8f0',
-                  borderRadius: 6,
-                  padding: '4px 6px',
-                  cursor: 'pointer',
-                  display: 'grid',
-                  placeItems: 'center'
-                }}
-                title="Sao chép mã PIN"
-              >
-                <Copy size={13} />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleRegeneratePin}
-              disabled={isUpdatingSecurity}
-              style={{
-                padding: '8px 12px',
-                borderRadius: 9,
-                border: '1px solid rgba(245, 158, 11, 0.45)',
-                background: 'rgba(245, 158, 11, 0.14)',
-                color: '#fbbf24',
-                fontSize: 11.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6
-              }}
-              title="Sinh ngẫu nhiên mã PIN 6 số mới cho ca thi"
-            >
-              <RefreshCw size={13} /> Đổi PIN mới
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                handleSendBroadcast(
-                  `🔑 MÃ PIN CA THI HIỆN TẠI: ${pinConfig.pinCode} — Các em nhập đúng 6 chữ số này để mở đề thi (Lưu ý: Mỗi tài khoản chỉ được thi trên 1 thiết bị duy nhất).`,
-                  'info',
-                  null
-                )
-              }
-              style={{
-                padding: '8px 12px',
-                borderRadius: 9,
-                border: '1px solid rgba(56, 189, 248, 0.4)',
-                background: 'rgba(56, 189, 248, 0.14)',
-                color: '#38bdf8',
-                fontSize: 11.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6
-              }}
-              title="Phát mã PIN lên màn hình toàn lớp"
-            >
-              <Megaphone size={13} /> Phát PIN cho lớp
-            </button>
-
-            <button
-              type="button"
-              onClick={handleTogglePinRequired}
-              style={{
-                padding: '8px 12px',
-                borderRadius: 9,
-                border: '1px solid rgba(255, 255, 255, 0.14)',
-                background: 'rgba(255, 255, 255, 0.05)',
-                color: '#cbd5e1',
-                fontSize: 11.5,
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              {pinConfig.isPinRequired ? 'Tắt PIN' : 'Bật PIN'}
-            </button>
-
-            {deviceLocks.length > 0 && (
-              <button
-                type="button"
-                onClick={() => handleUnlockStudentDevice()}
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: 9,
-                  border: '1px solid rgba(239, 68, 68, 0.45)',
-                  background: 'rgba(239, 68, 68, 0.14)',
-                  color: '#fca5a5',
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6
-                }}
-                title="Mở khóa toàn bộ thiết bị trong lớp"
-              >
-                <Unlock size={13} /> Mở khóa tất cả ({deviceLocks.length} máy)
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* LIVE TEACHER-STUDENT BROADCAST PANEL */}
-        <div
-          style={{
-            marginBottom: 24,
-            padding: '18px 20px',
-            borderRadius: 15,
-            background: 'linear-gradient(135deg, rgba(139, 124, 246, 0.12) 0%, rgba(18, 23, 39, 0.92) 100%)',
-            border: '1px solid rgba(139, 124, 246, 0.35)',
-            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.25)',
             display: 'flex',
             flexDirection: 'column',
-            gap: 14
+            gap: 12
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  background: 'linear-gradient(135deg, #f59e0b, #ef4444)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  color: '#fff',
-                  boxShadow: '0 4px 14px rgba(239, 68, 68, 0.35)'
-                }}
-              >
-                <Megaphone size={18} />
-              </div>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: 14, color: '#fff' }}>
-                    Kênh phát thông báo & Cảnh báo tức thì (Live Teacher-Student Broadcast)
-                  </strong>
-                  <span
-                    style={{
-                      fontSize: 9,
-                      fontWeight: 700,
-                      padding: '2px 7px',
-                      borderRadius: 6,
-                      background: 'rgba(239, 68, 68, 0.16)',
-                      color: '#f87171',
-                      border: '1px solid rgba(239, 68, 68, 0.35)'
-                    }}
-                  >
-                    REAL-TIME PUSH
-                  </span>
-                </div>
-                <p style={{ margin: '2px 0 0', fontSize: 11, color: '#94a3b8' }}>
-                  Tin nhắn hoặc cảnh báo sẽ bật lên ngay lập tức trên màn hình làm bài của học sinh lớp {currentClassName}.
-                </p>
-              </div>
-            </div>
-
-            {/* Level Selector & Target Badge */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <Megaphone size={18} color="#f59e0b" />
+              <strong style={{ fontSize: 15, color: 'var(--text)' }}>
+                Phát thông báo trực tiếp
+              </strong>
               {targetStudent ? (
                 <div
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 6,
-                    padding: '5px 10px',
+                    padding: '4px 10px',
                     borderRadius: 8,
-                    background: 'rgba(239, 68, 68, 0.18)',
-                    border: '1px solid rgba(239, 68, 68, 0.45)',
-                    color: '#fca5a5',
-                    fontSize: 11,
+                    background: 'rgba(239, 68, 68, 0.14)',
+                    border: '1px solid rgba(239, 68, 68, 0.4)',
+                    color: '#ef4444',
+                    fontSize: 12.5,
                     fontWeight: 700
                   }}
                 >
-                  <span>🎯 Đang gửi riêng: {targetStudent.name} ({targetStudent.code})</span>
+                  <span>🎯 Gửi riêng: {targetStudent.name}</span>
                   <button
                     type="button"
                     onClick={() => setTargetStudent(null)}
-                    style={{ border: 0, background: 'transparent', color: '#fff', display: 'grid', placeItems: 'center', padding: 0 }}
+                    style={{ border: 0, background: 'transparent', color: 'inherit', display: 'grid', placeItems: 'center', padding: 0, cursor: 'pointer' }}
                     title="Chuyển về gửi toàn lớp"
                   >
-                    <X size={13} />
+                    <X size={14} />
                   </button>
                 </div>
               ) : (
-                <span style={{ fontSize: 11, color: '#a78bfa', fontWeight: 600 }}>
-                  📡 Phạm vi: Toàn bộ lớp {currentClassName}
+                <span style={{ fontSize: 13, color: '#8b7cf6', fontWeight: 600 }}>
+                  · Toàn bộ {currentClassName}
                 </span>
               )}
+            </div>
 
-              <div style={{ display: 'flex', gap: 4, background: 'rgba(10,13,24,0.8)', padding: 3, borderRadius: 8, border: '1px solid var(--line)' }}>
-                {[
-                  { key: 'info', label: '📢 Thông báo', color: '#8b7cf6' },
-                  { key: 'warning', label: '⏰ Nhắc nhở', color: '#f59e0b' },
-                  { key: 'urgent', label: '🚨 Cảnh báo khẩn', color: '#ef4444' }
-                ].map((lvl) => (
-                  <button
-                    key={lvl.key}
-                    type="button"
-                    onClick={() => setBroadcastLevel(lvl.key as any)}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: 6,
-                      border: 0,
-                      background: broadcastLevel === lvl.key ? lvl.color : 'transparent',
-                      color: broadcastLevel === lvl.key ? '#fff' : '#94a3b8',
-                      fontSize: 11,
-                      fontWeight: 700
-                    }}
-                  >
-                    {lvl.label}
-                  </button>
-                ))}
-              </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  padding: '5px 10px',
+                  borderRadius: 8,
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  color: '#10b981',
+                  border: '1px solid rgba(16, 185, 129, 0.3)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5
+                }}
+              >
+                <Lock size={13} /> Khóa 1 thiết bị ({deviceLocks.length} máy)
+              </span>
+
+              {deviceLocks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleUnlockStudentDevice()}
+                  style={{
+                    padding: '6px 11px',
+                    borderRadius: 8,
+                    border: '1px solid rgba(239, 68, 68, 0.4)',
+                    background: 'rgba(239, 68, 68, 0.12)',
+                    color: '#ef4444',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5
+                  }}
+                  title="Mở khóa toàn bộ thiết bị trong lớp"
+                >
+                  <Unlock size={13} /> Mở khóa tất cả
+                </button>
+              )}
             </div>
           </div>
 
           {/* Quick 1-Click Broadcast Templates */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600 }}>Phát nhanh 1 chạm:</span>
+            <span style={{ fontSize: 12.5, color: 'var(--muted)', fontWeight: 600 }}>Gửi nhanh:</span>
             {QUICK_BROADCAST_TEMPLATES.map((tpl, idx) => (
               <button
                 key={idx}
@@ -1080,14 +903,14 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
                 onClick={() => handleSendBroadcast(tpl.text, tpl.level)}
                 disabled={isSendingBroadcast}
                 style={{
-                  padding: '5px 10px',
+                  padding: '6px 12px',
                   borderRadius: 8,
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                  background: 'rgba(255, 255, 255, 0.04)',
-                  color: '#e2e8f0',
-                  fontSize: 11,
+                  border: '1px solid var(--line)',
+                  background: 'var(--bg)',
+                  color: 'var(--text)',
+                  fontSize: 12.5,
                   fontWeight: 500,
-                  transition: 'all 0.15s'
+                  cursor: 'pointer'
                 }}
                 title="Bấm để phát ngay thông báo này xuống phòng thi"
               >
@@ -1097,7 +920,25 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
           </div>
 
           {/* Custom Broadcast Input Row */}
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <select
+              value={broadcastLevel}
+              onChange={(e) => setBroadcastLevel(e.target.value as any)}
+              style={{
+                padding: '10px 12px',
+                borderRadius: 9,
+                border: '1px solid var(--line)',
+                background: 'var(--bg)',
+                color: 'var(--text)',
+                fontSize: 13,
+                fontWeight: 600,
+                outline: 'none'
+              }}
+            >
+              <option value="info">📢 Thông báo</option>
+              <option value="warning">⏰ Nhắc nhở</option>
+              <option value="urgent">🚨 Cảnh báo khẩn</option>
+            </select>
             <input
               type="text"
               value={broadcastMessage}
@@ -1110,17 +951,18 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
               }}
               placeholder={
                 targetStudent
-                  ? `Nhập nội dung nhắc nhở / cảnh báo gửi riêng cho ${targetStudent.name}...`
-                  : `Nhập nội dung thông báo hoặc cảnh báo gửi tới toàn bộ học sinh lớp ${currentClassName}...`
+                  ? `Nhập nội dung nhắc nhở gửi riêng cho ${targetStudent.name}...`
+                  : `Nhập nội dung thông báo gửi tới toàn bộ ${currentClassName}...`
               }
               style={{
                 flex: 1,
+                minWidth: 220,
                 padding: '10px 14px',
-                borderRadius: 10,
-                border: '1px solid rgba(139, 124, 246, 0.35)',
-                background: 'rgba(10, 13, 24, 0.85)',
-                color: '#fff',
-                fontSize: 13,
+                borderRadius: 9,
+                border: '1px solid var(--line)',
+                background: 'var(--bg)',
+                color: 'var(--text)',
+                fontSize: 13.5,
                 outline: 'none'
               }}
             />
@@ -1131,52 +973,20 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
               className="primary-button"
               style={{
                 padding: '10px 18px',
+                fontSize: 13,
                 background:
                   broadcastLevel === 'urgent'
                     ? 'linear-gradient(135deg, #ef4444, #dc2626)'
                     : broadcastLevel === 'warning'
                     ? 'linear-gradient(135deg, #f59e0b, #d97706)'
                     : undefined,
-                opacity: !broadcastMessage.trim() || isSendingBroadcast ? 0.6 : 1
+                opacity: !broadcastMessage.trim() || isSendingBroadcast ? 0.55 : 1
               }}
             >
               <Send size={15} />
-              <span>{targetStudent ? `Gửi cảnh báo cho ${targetStudent.code}` : 'Phát thông báo ngay'}</span>
+              <span>{targetStudent ? `Gửi tới ${targetStudent.code}` : 'Phát thông báo'}</span>
             </button>
           </div>
-        </div>
-
-        {/* 5 KPI Metric Cards */}
-        <div className="metrics-grid">
-          <motion.div whileHover={{ y: -3 }} className="metric-card">
-            <div className="metric-top"><span>TỔNG SĨ SỐ</span><Users size={17} /></div>
-            <div className="metric-value">{summary.total}</div>
-            <div className="metric-detail">100% học sinh trong lớp</div>
-          </motion.div>
-
-          <motion.div whileHover={{ y: -3 }} className="metric-card success">
-            <div className="metric-top"><span>ĐÃ NỘP BÀI</span><Check size={17} /></div>
-            <div className="metric-value" style={{ color: '#48dbb0' }}>{summary.completed}</div>
-            <div className="metric-detail">Đã hoàn thành và có điểm</div>
-          </motion.div>
-
-          <motion.div whileHover={{ y: -3 }} className="metric-card warning">
-            <div className="metric-top"><span>ĐANG LÀM BÀI</span><Clock3 size={17} /></div>
-            <div className="metric-value" style={{ color: '#f5ad52' }}>{summary.inProgress}</div>
-            <div className="metric-detail">Đang làm trong phòng thi</div>
-          </motion.div>
-
-          <motion.div whileHover={{ y: -3 }} className="metric-card muted">
-            <div className="metric-top"><span>CHƯA MỞ ĐỀ</span><Radio size={17} /></div>
-            <div className="metric-value" style={{ color: '#8891a9' }}>{summary.notStarted}</div>
-            <div className="metric-detail">Chưa bấm vào đề thi</div>
-          </motion.div>
-
-          <motion.div whileHover={{ y: -3 }} className="metric-card chart">
-            <div className="metric-top"><span>ĐIỂM TRUNG BÌNH</span><Activity size={17} /></div>
-            <div className="metric-value" style={{ color: '#a99aff' }}>{summary.avgScore} <span style={{ fontSize: 14 }}>/10</span></div>
-            <div className="metric-detail">Dựa trên các bài đã nộp</div>
-          </motion.div>
         </div>
 
         {/* Main Grid: Student Table & Live Event Stream */}
@@ -1190,7 +1000,7 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
               </div>
 
               {/* Status Filters */}
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {[
                   { key: 'all', label: `Tất cả (${summary.total})` },
                   { key: 'completed', label: `Đã xong (${summary.completed})` },
@@ -1202,12 +1012,14 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
                     onClick={() => setFilterStatus(item.key)}
                     style={{
                       border: '1px solid var(--line)',
-                      background: filterStatus === item.key ? 'rgba(139,124,246,0.25)' : 'transparent',
-                      color: filterStatus === item.key ? '#fff' : 'var(--muted)',
+                      background: filterStatus === item.key ? 'rgba(139,124,246,0.18)' : 'transparent',
+                      color: filterStatus === item.key ? '#8b7cf6' : 'var(--muted)',
                       borderColor: filterStatus === item.key ? '#8b7cf6' : 'var(--line)',
                       borderRadius: 8,
-                      padding: '5px 10px',
-                      fontSize: 11
+                      padding: '6px 12px',
+                      fontSize: 12.5,
+                      fontWeight: filterStatus === item.key ? 700 : 500,
+                      cursor: 'pointer'
                     }}
                   >
                     {item.label}
@@ -1230,13 +1042,13 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
             </div>
 
             <div style={{ overflowX: 'auto', width: '100%' }}>
-            <div style={{ minWidth: 820 }}>
+            <div style={{ minWidth: 720 }}>
             <div
               className="table-head"
               style={{
                 gridTemplateColumns:
-                  'minmax(155px, 1.4fr) minmax(110px, 0.95fr) minmax(80px, 0.6fr) minmax(85px, 0.7fr) minmax(120px, 0.9fr) max-content',
-                columnGap: 12
+                  'minmax(145px, 1.35fr) minmax(105px, 0.95fr) minmax(70px, 0.55fr) minmax(78px, 0.65fr) minmax(100px, 0.8fr) max-content',
+                columnGap: 10
               }}
             >
               <span>HỌC SINH</span>
@@ -1258,8 +1070,8 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
                     className="student-row"
                     style={{
                       gridTemplateColumns:
-                        'minmax(155px, 1.4fr) minmax(110px, 0.95fr) minmax(80px, 0.6fr) minmax(85px, 0.7fr) minmax(120px, 0.9fr) max-content',
-                      columnGap: 12
+                        'minmax(145px, 1.35fr) minmax(105px, 0.95fr) minmax(70px, 0.55fr) minmax(78px, 0.65fr) minmax(100px, 0.8fr) max-content',
+                      columnGap: 10
                     }}
                   >
                     <div className="student-name">
@@ -1428,8 +1240,8 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
             </div>
 
             <div className="activity-list" style={{ maxHeight: 260, overflowY: 'auto' }}>
-              {liveEvents.map((ev) => (
-                <div key={ev.id} className="activity-item">
+              {liveEvents.map((ev, idx) => (
+                <div key={ev.id ? `${ev.id}-${idx}` : `ev-${idx}`} className="activity-item">
                   <div className={`activity-icon ${ev.type}`}>
                     {ev.type === 'emerald' ? (
                       <Check size={15} />

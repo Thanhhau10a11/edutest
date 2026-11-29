@@ -46,18 +46,13 @@ function generateDeterministicPin(examId, classId) {
 }
 
 function getExamPinConfig(examId, classId) {
-  const key = `${examId}_${classId}`;
-  if (!state.pins[key]) {
-    state.pins[key] = {
-      examId: Number(examId),
-      classId: Number(classId),
-      pinCode: generateDeterministicPin(examId, classId),
-      isPinRequired: true,
-      updatedAt: new Date().toISOString()
-    };
-    saveState();
-  }
-  return state.pins[key];
+  return {
+    examId: Number(examId),
+    classId: Number(classId),
+    pinCode: '',
+    isPinRequired: false,
+    updatedAt: new Date().toISOString()
+  };
 }
 
 function setExamPinConfig({ examId, classId, pinCode, isPinRequired }) {

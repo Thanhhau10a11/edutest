@@ -13,9 +13,8 @@ import { useFocusEffect } from '@react-navigation/native'
 import { RADIUS, SPACING, ThemeColors } from '../constants/theme'
 import { useTheme } from '../context/ThemeContext'
 import { Header } from '../components/Header'
-import { PinEntryModal } from '../components/PinEntryModal'
 import { studentApi } from '../api/student.api'
-import { FileText, Clock, HelpCircle, ArrowRight, ShieldCheck, CheckCircle2, Brain, RotateCcw, KeyRound } from 'lucide-react-native'
+import { FileText, Clock, HelpCircle, ArrowRight, ShieldCheck, CheckCircle2, Brain, RotateCcw } from 'lucide-react-native'
 
 export const ExamsScreen = ({ navigation }: any) => {
   const { colors } = useTheme()
@@ -26,10 +25,7 @@ export const ExamsScreen = ({ navigation }: any) => {
   const [isLoading, setIsLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
 
-  // PIN modal
-  const [selectedExam, setSelectedExam] = useState<any | null>(null)
   const [isStarting, setIsStarting] = useState(false)
-  const [pinError, setPinError] = useState<string | null>(null)
 
   const fetchExams = async () => {
     try {
@@ -57,50 +53,19 @@ export const ExamsScreen = ({ navigation }: any) => {
     }, [])
   )
 
-  const startExamDirectOrWithPin = async (examItem: any) => {
-    setPinError(null)
-    if (examItem.requires_pin === false) {
-      const examTargetId = examItem.exam_id || examItem.id
-      setIsStarting(true)
-      try {
-        const res = await studentApi.startExam(examTargetId)
-        if (res.success && res.data) {
-          navigation.navigate('ExamRoom', { examData: res.data })
-          return
-        }
-      } catch (err: any) {
-        if (err.response?.data?.code === 'INVALID_EXAM_PIN') {
-          setSelectedExam(examItem)
-          return
-        }
-        Alert.alert('Thông báo', err.response?.data?.message || 'Không thể mở đề thi lúc này')
-        return
-      } finally {
-        setIsStarting(false)
-      }
-    }
-    setSelectedExam(examItem)
-  }
-
-  const handleStartExam = async (pin: string) => {
-    if (!selectedExam) return
-    const examTargetId = selectedExam.exam_id || selectedExam.id
+  const handleStartExamDirect = async (examItem: any) => {
+    if (isStarting) return
+    const examTargetId = examItem.exam_id || examItem.id
     setIsStarting(true)
-    setPinError(null)
-
     try {
-      const res = await studentApi.startExam(examTargetId, pin)
+      const res = await studentApi.startExam(examTargetId)
       if (res.success && res.data) {
-        setSelectedExam(null)
-        navigation.navigate('ExamRoom', {
-          examData: res.data
-        })
+        navigation.navigate('ExamRoom', { examData: res.data })
       } else {
-        setPinError(res.message || 'Mã PIN không chính xác hoặc bài thi đã đóng')
+        Alert.alert('Thông báo', res.message || 'Không thể mở đề thi lúc này')
       }
     } catch (err: any) {
-      const msg = err.response?.data?.message || err.message || 'Không thể vào ca thi. Vui lòng kiểm tra mã PIN hoặc khóa thiết bị.'
-      setPinError(msg)
+      Alert.alert('Thông báo', err.response?.data?.message || err.message || 'Không thể mở đề thi lúc này')
     } finally {
       setIsStarting(false)
     }
@@ -120,12 +85,6 @@ export const ExamsScreen = ({ navigation }: any) => {
               <FileText size={12} color={colors.primary} style={{ marginRight: 4 }} />
               <Text style={styles.codeText}>{examCode}</Text>
             </View>
-            {item.requires_pin !== false && (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 3, borderRadius: RADIUS.sm, backgroundColor: 'rgba(245,173,82,0.14)' }}>
-                <KeyRound size={11} color={colors.warning} />
-                <Text style={{ fontSize: 10, fontWeight: '700', color: colors.warning }}>PIN Ca thi</Text>
-              </View>
-            )}
           </View>
           <View style={[styles.statusTag, isCompleted && styles.statusCompleted]}>
             <Text style={[styles.statusText, isCompleted && styles.statusCompletedText]}>
@@ -172,7 +131,8 @@ export const ExamsScreen = ({ navigation }: any) => {
 
           <TouchableOpacity
             style={styles.actionBtn}
-            onPress={() => startExamDirectOrWithPin(item)}
+            onPress={() => handleStartExamDirect(item)}
+            disabled={isStarting}
           >
             {isCompleted ? <RotateCcw size={14} color="#fff" /> : null}
             <Text style={styles.actionBtnText}>
@@ -249,18 +209,6 @@ export const ExamsScreen = ({ navigation }: any) => {
               <Text style={styles.emptyDesc}>Giáo viên hiện tại chưa phát đề thi nào cho lớp của bạn.</Text>
             </View>
           }
-        />
-      )}
-
-      {selectedExam && (
-        <PinEntryModal
-          visible={!!selectedExam}
-          examTitle={selectedExam.title || selectedExam.exam_title}
-          examCode={selectedExam.code || selectedExam.exam_code}
-          onClose={() => setSelectedExam(null)}
-          onSubmit={handleStartExam}
-          isStarting={isStarting}
-          errorMsg={pinError}
         />
       )}
     </View>
