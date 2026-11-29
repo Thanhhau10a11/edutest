@@ -23,6 +23,7 @@ const {
   markQuestionsRecovered,
   recordStudentMistakes
 } = require('../utils/examSecurityStore');
+const { gradeQuestionItem, parseTrueFalseChoices } = require('../utils/questionGrader');
 
 /**
  * Bộ sinh số giả ngẫu nhiên theo Seed (Mulberry32) & thuật toán trộn Fisher-Yates
@@ -49,6 +50,33 @@ function shuffleArrayWithRng(array, rng) {
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
+}
+
+function formatOptionsForStudent(qType, rawOptions, rng) {
+  const type = qType || 'single_choice';
+  if (type === 'short_answer') {
+    return [];
+  }
+  if (type === 'true_false') {
+    const tfKeys = ['a', 'b', 'c', 'd'];
+    return [...(rawOptions || [])]
+      .sort((a, b) => String(a.option_key || '').localeCompare(String(b.option_key || '')))
+      .map((opt, idx) => ({
+        id: opt.id,
+        question_id: opt.question_id,
+        original_option_key: opt.option_key,
+        option_key: (opt.option_key || tfKeys[idx] || String.fromCharCode(97 + idx)).toLowerCase(),
+        content: opt.content
+      }));
+  }
+  const optionKeys = ['A', 'B', 'C', 'D', 'E', 'F'];
+  return shuffleArrayWithRng(rawOptions || [], rng).map((opt, optIdx) => ({
+    id: opt.id,
+    question_id: opt.question_id,
+    original_option_key: opt.option_key,
+    option_key: optionKeys[optIdx] || String.fromCharCode(65 + optIdx),
+    content: opt.content
+  }));
 }
 
 class StudentService {
@@ -342,17 +370,14 @@ class StudentService {
 
     // Trộn ngẫu nhiên danh sách câu hỏi
     const shuffledQuestions = shuffleArrayWithRng(examObj.questions || [], rng).map((q, qIdx) => {
-      // Trộn ngẫu nhiên vị trí các phương án trả lời A, B, C, D của từng câu
-      const shuffledOptions = shuffleArrayWithRng(q.options || [], rng).map((opt, optIdx) => ({
-        ...opt,
-        original_option_key: opt.option_key,
-        option_key: optionKeys[optIdx] || String.fromCharCode(65 + optIdx)
-      }));
+      const qType = q.question_type || 'single_choice';
+      const formattedOptions = formatOptionsForStudent(qType, q.options || [], rng);
 
       return {
         ...q,
+        question_type: qType,
         display_order: qIdx + 1,
-        options: shuffledOptions
+        options: formattedOptions
       };
     });
 
@@ -481,12 +506,48 @@ class StudentService {
         att.details.forEach((detail) => {
           if (!detail.is_correct && detail.question) {
             const q = detail.question;
+            const qType = q.question_type || 'single_choice';
             const existing = mistakeMap.get(q.id);
             const chosenOpt = detail.selected_option;
             const correctOpt = (q.options || []).find((o) => o.is_correct);
 
+            let lastChosenKey = chosenOpt ? chosenOpt.option_key : 'Bỏ trống';
+            let lastChosenContent = chosenOpt ? chosenOpt.content : 'Chưa chọn đáp án';
+            let correctKey = correctOpt ? correctOpt.option_key : 'A';
+            let correctContent = correctOpt ? correctOpt.content : '';
+
+            if (qType === 'short_answer') {
+              lastChosenKey = detail.answer_text ? 'Trả lời ngắn' : 'Bỏ trống';
+              lastChosenContent = detail.answer_text || 'Chưa điền câu trả lời';
+              correctKey = 'Đáp án';
+              correctContent = q.correct_answer_text || '';
+            } else if (qType === 'true_false') {
+              const tfMap = parseTrueFalseChoices(detail.answer_text);
+              const sortedOpts = [...(q.options || [])].sort((a, b) =>
+                String(a.option_key || '').localeCompare(String(b.option_key || ''))
+              );
+              lastChosenKey = 'Đ/S';
+              lastChosenContent =
+                sortedOpts
+                  .map((o, idx) => {
+                    const k = (o.option_key || String.fromCharCode(97 + idx)).toLowerCase();
+                    const v = tfMap[o.id] ?? tfMap[String(o.id)] ?? tfMap[k];
+                    const lbl = v === true ? 'Đúng' : v === false ? 'Sai' : '—';
+                    return `${k}) ${lbl}`;
+                  })
+                  .join(' · ') || 'Chưa chọn';
+              correctKey = 'Đ/S';
+              correctContent = sortedOpts
+                .map((o, idx) => {
+                  const k = (o.option_key || String.fromCharCode(97 + idx)).toLowerCase();
+                  return `${k}) ${o.is_correct ? 'Đúng' : 'Sai'}`;
+                })
+                .join(' · ');
+            }
+
             mistakeMap.set(q.id, {
               question_id: q.id,
+              question_type: qType,
               content: q.content,
               image_url: q.image_url || null,
               points: Number(q.points || 2.0),
@@ -499,10 +560,10 @@ class StudentService {
               times_wrong: (existing ? existing.times_wrong : 0) + 1,
               last_wrong_at: att.submitted_at || att.updatedAt || new Date(),
               last_chosen_option_id: detail.selected_option_id || null,
-              last_chosen_option_key: chosenOpt ? chosenOpt.option_key : 'Bỏ trống',
-              last_chosen_option_content: chosenOpt ? chosenOpt.content : 'Chưa chọn đáp án',
-              correct_option_key: correctOpt ? correctOpt.option_key : 'A',
-              correct_option_content: correctOpt ? correctOpt.content : '',
+              last_chosen_option_key: lastChosenKey,
+              last_chosen_option_content: lastChosenContent,
+              correct_option_key: correctKey,
+              correct_option_content: correctContent,
               is_recovered: recoveredSet.has(Number(q.id)),
               raw_options: (q.options || []).map((o) => ({
                 id: o.id,
@@ -521,11 +582,13 @@ class StudentService {
           const missedQuestions = examQuestions.slice(correctCnt);
           missedQuestions.forEach((q) => {
             if (!mistakeMap.has(q.id)) {
+              const qType = q.question_type || 'single_choice';
               const opts = q.options || [];
               const wrongOpt = opts.find((o) => !o.is_correct) || opts[0];
               const correctOpt = opts.find((o) => o.is_correct) || opts[0];
               mistakeMap.set(q.id, {
                 question_id: q.id,
+                question_type: qType,
                 content: q.content,
                 image_url: q.image_url || null,
                 points: Number(q.points || 2.0),
@@ -538,10 +601,10 @@ class StudentService {
                 times_wrong: recoveryState.mistakeCounts?.[q.id] || 1,
                 last_wrong_at: att.submitted_at || new Date(),
                 last_chosen_option_id: wrongOpt ? wrongOpt.id : null,
-                last_chosen_option_key: wrongOpt ? wrongOpt.option_key : 'B',
-                last_chosen_option_content: wrongOpt ? wrongOpt.content : '',
-                correct_option_key: correctOpt ? correctOpt.option_key : 'A',
-                correct_option_content: correctOpt ? correctOpt.content : '',
+                last_chosen_option_key: qType === 'short_answer' ? 'Bỏ trống' : wrongOpt ? wrongOpt.option_key : 'B',
+                last_chosen_option_content: qType === 'short_answer' ? 'Chưa điền câu trả lời' : wrongOpt ? wrongOpt.content : '',
+                correct_option_key: qType === 'short_answer' ? 'Đáp án' : correctOpt ? correctOpt.option_key : 'A',
+                correct_option_content: qType === 'short_answer' ? (q.correct_answer_text || '') : correctOpt ? correctOpt.content : '',
                 is_recovered: recoveredSet.has(Number(q.id)),
                 raw_options: opts.map((o) => ({
                   id: o.id,
@@ -556,22 +619,15 @@ class StudentService {
       }
     });
 
-    // 3. Đảo ngẫu nhiên vị trí phương án A-B-C-D cho bài luyện tập phục hồi kiến thức (tránh học vẹt vị trí đáp án cũ)
+    // 3. Đảo ngẫu nhiên vị trí phương án A-B-C-D cho bài luyện tập phục hồi kiến thức (giữ nguyên a,b,c,d với Đúng/Sai)
     const rng = createSeededRandom(`recovery_${studentId}_${Date.now()}`);
-    const optionKeys = ['A', 'B', 'C', 'D', 'E', 'F'];
 
     const allMistakes = Array.from(mistakeMap.values()).map((item) => {
-      const shuffledOptions = shuffleArrayWithRng(item.raw_options || [], rng).map((opt, idx) => ({
-        id: opt.id,
-        question_id: opt.question_id,
-        original_option_key: opt.option_key,
-        option_key: optionKeys[idx] || String.fromCharCode(65 + idx),
-        content: opt.content
-      }));
+      const formattedOptions = formatOptionsForStudent(item.question_type, item.raw_options || [], rng);
 
       return {
         ...item,
-        options: shuffledOptions
+        options: formattedOptions
       };
     });
 
@@ -617,18 +673,26 @@ class StudentService {
     });
 
     let correctCount = 0;
+    let rawPointsTotal = 0;
     const newlyRecoveredIds = [];
     const stillWrongIds = [];
     const evaluationResults = [];
+    const maxPerQuestion = 10 / Math.max(1, answers.length);
 
     answers.forEach((ans) => {
       const meta = qMap[ans.question_id];
       if (!meta) return;
       const q = meta.question;
-      const selectedOptionId = ans.selected_option_id ? Number(ans.selected_option_id) : null;
-      const isCorrect = Boolean(selectedOptionId && selectedOptionId === meta.correctOptionId);
+      const qType = q.question_type || 'single_choice';
+      const gradeRes = gradeQuestionItem({
+        question: q,
+        options: q.options || [],
+        answerPayload: ans,
+        maxPoints: maxPerQuestion
+      });
 
-      if (isCorrect) {
+      rawPointsTotal += gradeRes.pointsEarned;
+      if (gradeRes.isCorrect) {
         correctCount++;
         newlyRecoveredIds.push(q.id);
       } else {
@@ -637,12 +701,17 @@ class StudentService {
 
       evaluationResults.push({
         question_id: q.id,
+        question_type: qType,
         content: q.content,
         image_url: q.image_url || null,
-        selected_option_id: selectedOptionId,
+        selected_option_id: gradeRes.selectedOptionId,
         correct_option_id: meta.correctOptionId,
-        is_correct: isCorrect,
-        points_earned: isCorrect ? Number((10 / Math.max(1, answers.length)).toFixed(2)) : 0,
+        answer_text: gradeRes.answerText,
+        correct_answer_text: q.correct_answer_text || null,
+        tf_breakdown: gradeRes.tfBreakdown,
+        points_ratio: gradeRes.pointsRatio,
+        is_correct: gradeRes.isCorrect,
+        points_earned: Number(gradeRes.pointsEarned.toFixed(2)),
         explanation: q.explanation || null,
         explanation_image_url: q.explanation_image_url || null,
         options: q.options
@@ -657,7 +726,7 @@ class StudentService {
     }
 
     const totalQuestions = Math.max(1, evaluationResults.length);
-    const totalScore = Number(((correctCount / totalQuestions) * 10).toFixed(2));
+    const totalScore = Number(Math.min(10, rawPointsTotal).toFixed(2));
     const earnedCoins = correctCount * 5;
     const earnedPoints = correctCount * 3;
 
@@ -1064,14 +1133,11 @@ class StudentService {
     const chosen = shuffleArrayWithRng(pool, rng).slice(0, desiredCount);
 
     const formattedQuestions = chosen.map((q, idx) => {
-      const shuffledOpts = shuffleArrayWithRng(q.options || [], rng).map((opt, oIdx) => ({
-        id: opt.id,
-        question_id: opt.question_id,
-        option_key: String.fromCharCode(65 + oIdx),
-        content: opt.content
-      }));
+      const qType = q.question_type || 'single_choice';
+      const formattedOpts = formatOptionsForStudent(qType, q.options || [], rng);
       return {
         id: q.id,
+        question_type: qType,
         content: q.content,
         image_url: q.image_url || null,
         topic: q.topic || null,
@@ -1079,7 +1145,7 @@ class StudentService {
         subject_name: q.subject?.name || null,
         points: Number((10 / desiredCount).toFixed(2)),
         order_index: idx + 1,
-        options: shuffledOpts
+        options: formattedOpts
       };
     });
 
@@ -1133,17 +1199,26 @@ class StudentService {
     });
 
     let correctCount = 0;
+    let rawPointsTotal = 0;
     const wrongIds = [];
     const recoveredIds = [];
     const evaluationResults = [];
+    const maxPerQuestion = 10 / Math.max(1, answers.length);
 
     answers.forEach((ans) => {
       const meta = qMap[Number(ans.question_id)];
       if (!meta) return;
       const q = meta.question;
-      const selectedOptionId = ans.selected_option_id ? Number(ans.selected_option_id) : null;
-      const isCorrect = Boolean(selectedOptionId && selectedOptionId === meta.correctOptionId);
-      if (isCorrect) {
+      const qType = q.question_type || 'single_choice';
+      const gradeRes = gradeQuestionItem({
+        question: q,
+        options: q.options || [],
+        answerPayload: ans,
+        maxPoints: maxPerQuestion
+      });
+
+      rawPointsTotal += gradeRes.pointsEarned;
+      if (gradeRes.isCorrect) {
         correctCount++;
         recoveredIds.push(q.id);
       } else {
@@ -1152,14 +1227,19 @@ class StudentService {
 
       evaluationResults.push({
         question_id: q.id,
+        question_type: qType,
         content: q.content,
         topic: q.topic || null,
         difficulty: q.difficulty || 'thong_hieu',
         image_url: q.image_url || null,
-        selected_option_id: selectedOptionId,
+        selected_option_id: gradeRes.selectedOptionId,
         correct_option_id: meta.correctOptionId,
-        is_correct: isCorrect,
-        points_earned: isCorrect ? Number((10 / Math.max(1, answers.length)).toFixed(2)) : 0,
+        answer_text: gradeRes.answerText,
+        correct_answer_text: q.correct_answer_text || null,
+        tf_breakdown: gradeRes.tfBreakdown,
+        points_ratio: gradeRes.pointsRatio,
+        is_correct: gradeRes.isCorrect,
+        points_earned: Number(gradeRes.pointsEarned.toFixed(2)),
         explanation: q.explanation || null,
         explanation_image_url: q.explanation_image_url || null,
         options: (q.options || []).map((o) => ({
@@ -1176,7 +1256,7 @@ class StudentService {
     if (recoveredIds.length > 0) markQuestionsRecovered(studentId, recoveredIds);
 
     const totalQuestions = Math.max(1, evaluationResults.length);
-    const totalScore = Number(((correctCount / totalQuestions) * 10).toFixed(2));
+    const totalScore = Number(Math.min(10, rawPointsTotal).toFixed(2));
     const earnedCoins = correctCount * 5;
     const earnedPoints = correctCount * 3;
 

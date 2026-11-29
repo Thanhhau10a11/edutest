@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   View,
   Text,
@@ -8,15 +8,16 @@ import {
   RefreshControl,
   Switch
 } from 'react-native'
+import { useFocusEffect } from '@react-navigation/native'
 import { RADIUS, SPACING, ThemeColors } from '../constants/theme'
 import { useTheme } from '../context/ThemeContext'
 import { Header } from '../components/Header'
 import { useAuth } from '../context/AuthContext'
 import { studentApi } from '../api/student.api'
-import { Coins, Award, LogOut, ArrowUpRight, ShieldCheck, Sun, Moon } from 'lucide-react-native'
+import { Coins, Award, LogOut, ArrowUpRight, ShieldCheck, Sun, Moon, Star } from 'lucide-react-native'
 
 export const WalletScreen = () => {
-  const { user, logout } = useAuth()
+  const { user, logout, refreshUserData } = useAuth()
   const { colors, isDark, toggleTheme } = useTheme()
   const styles = useMemo(() => createStyles(colors), [colors])
 
@@ -41,9 +42,12 @@ export const WalletScreen = () => {
     }
   }
 
-  useEffect(() => {
-    fetchWallet()
-  }, [])
+  useFocusEffect(
+    useCallback(() => {
+      fetchWallet()
+      refreshUserData()
+    }, [])
+  )
 
   const transactions: any[] = wallet?.transactions || []
 
@@ -141,18 +145,43 @@ export const WalletScreen = () => {
             <Text style={styles.sectionTitle}>Lịch sử biến động số dư thưởng</Text>
           </>
         }
-        renderItem={({ item }) => (
-          <View style={styles.txCard}>
-            <View style={styles.txIcon}>
-              <ArrowUpRight size={16} color={colors.success} />
+        renderItem={({ item }) => {
+          const isPoints = item.type === 'points'
+          const reasonText = item.reason || item.description || 'Thưởng hoàn thành bài thi / luyện tập'
+          const amt = item.amount ?? item.coins ?? 0
+          return (
+            <View style={styles.txCard}>
+              <View
+                style={[
+                  styles.txIcon,
+                  isPoints && { backgroundColor: 'rgba(139, 124, 246, 0.16)' }
+                ]}
+              >
+                {isPoints ? (
+                  <Star size={16} color={colors.point} />
+                ) : (
+                  <ArrowUpRight size={16} color={colors.coin} />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.txDesc}>{reasonText}</Text>
+                <Text style={styles.txDate}>
+                  {item.created_at || item.createdAt
+                    ? new Date(item.created_at || item.createdAt).toLocaleString('vi-VN')
+                    : 'Giao dịch tự động'}
+                </Text>
+              </View>
+              <Text
+                style={[
+                  styles.txAmount,
+                  { color: isPoints ? colors.point : colors.coin }
+                ]}
+              >
+                +{amt} {isPoints ? 'điểm' : 'xu'}
+              </Text>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.txDesc}>{item.description || 'Thưởng hoàn thành ca thi đạt yêu cầu'}</Text>
-              <Text style={styles.txDate}>{new Date(item.created_at || Date.now()).toLocaleDateString()}</Text>
-            </View>
-            <Text style={styles.txAmount}>+{item.amount || item.coins || 40} Xu</Text>
-          </View>
-        )}
+          )
+        }}
         ListFooterComponent={
           <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
             <LogOut size={16} color={colors.danger} />

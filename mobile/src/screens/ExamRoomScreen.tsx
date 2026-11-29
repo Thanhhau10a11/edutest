@@ -12,7 +12,8 @@ import {
   ActivityIndicator,
   Modal,
   Platform,
-  StatusBar
+  StatusBar,
+  TextInput
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { RADIUS, SPACING, ThemeColors } from '../constants/theme'
@@ -54,6 +55,7 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
 
   const exam = examData?.exam || examData
   const isCustomPractice = Boolean(examData?.is_custom_practice || exam?.is_custom_practice)
+  const isRecoveryPractice = Boolean(examData?.is_recovery_practice || exam?.is_recovery_practice)
   const questions: any[] = exam?.questions || examData?.questions || []
   const initialDuration = (exam?.duration_minutes || 15) * 60
   const targetExamId = exam?.id || exam?.exam_id || examData?.exam_id
@@ -61,6 +63,8 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
 
   const [currentIndex, setCurrentIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<number, number>>({})
+  const [tfAnswers, setTfAnswers] = useState<Record<number, Record<number, boolean>>>({})
+  const [shortAnswers, setShortAnswers] = useState<Record<number, string>>({})
   const [flaggedQuestions, setFlaggedQuestions] = useState<Record<number, boolean>>({})
   const [aiExplains, setAiExplains] = useState<Record<number, { loading?: boolean; mode?: string; label?: string; text?: string }>>({})
   const [secondsLeft, setSecondsLeft] = useState(initialDuration)
@@ -69,6 +73,26 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
 
   const [submissionResult, setSubmissionResult] = useState<any | null>(null)
   const [showReview, setShowReview] = useState(false)
+
+  const answeredMap = useMemo(() => {
+    const map: Record<number, boolean> = {}
+    questions.forEach((q: any) => {
+      const qType = q.question_type || 'single_choice'
+      if (qType === 'short_answer') {
+        map[q.id] = Boolean((shortAnswers[q.id] || '').trim())
+      } else if (qType === 'true_false') {
+        map[q.id] = Object.keys(tfAnswers[q.id] || {}).length > 0
+      } else {
+        map[q.id] = answers[q.id] !== undefined
+      }
+    })
+    return map
+  }, [questions, answers, tfAnswers, shortAnswers])
+
+  const answeredCount = useMemo(
+    () => Object.values(answeredMap).filter(Boolean).length,
+    [answeredMap]
+  )
 
   const appState = useRef(AppState.currentState)
 
@@ -96,7 +120,7 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
       ) {
         setCheatWarnings((w) => {
           const nextCount = w + 1
-          if (!isCustomPractice && targetExamId) {
+          if (!isCustomPractice && !isRecoveryPractice && targetExamId) {
             reportCheatingWarning(
               targetExamId,
               'Rời ứng dụng làm bài / chuyển app trên điện thoại',
@@ -142,7 +166,6 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
 
   const handleSubmit = (autoSubmit = false) => {
     if (!autoSubmit) {
-      const answeredCount = Object.keys(answers).length
       const flaggedCount = Object.values(flaggedQuestions).filter(Boolean).length
       Alert.alert(
         'Xác nhận nộp bài',
@@ -163,13 +186,35 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
     const qId = Number(qItem.question_id || qItem.id)
     setAiExplains((prev) => ({ ...prev, [qId]: { ...prev[qId], loading: true, mode } }))
     try {
-      const rightOpt = (qItem.options || []).find((o: any) => o.is_correct || o.id === qItem.correct_option_id)
-      const chosenOpt = (qItem.options || []).find((o: any) => o.id === qItem.selected_option_id || o.id === answers[qId])
+      const qType = qItem.question_type || 'single_choice'
+      let correctOptStr = ''
+      let selectedOptStr = ''
+      if (qType === 'short_answer') {
+        correctOptStr = qItem.correct_answer_text || ''
+        selectedOptStr = qItem.answer_text || shortAnswers[qId] || 'Bỏ trống'
+      } else if (qType === 'true_false') {
+        const bd = qItem.tf_breakdown || []
+        correctOptStr = bd
+          .map((s: any) => `${s.option_key}) ${(s.expected ?? s.correct_choice) ? 'Đúng' : 'Sai'}`)
+          .join('; ')
+        selectedOptStr = bd
+          .map((s: any) => {
+            const sel = s.selected !== undefined ? s.selected : s.student_choice
+            return `${s.option_key}) ${sel === true ? 'Đúng' : sel === false ? 'Sai' : 'Bỏ trống'}`
+          })
+          .join('; ')
+      } else {
+        const rightOpt = (qItem.options || []).find((o: any) => o.is_correct || o.id === qItem.correct_option_id)
+        const chosenOpt = (qItem.options || []).find((o: any) => o.id === qItem.selected_option_id || o.id === answers[qId])
+        correctOptStr = rightOpt ? `${rightOpt.option_key || ''}. ${rightOpt.content}` : ''
+        selectedOptStr = chosenOpt ? `${chosenOpt.option_key || ''}. ${chosenOpt.content}` : ''
+      }
+
       const res = await studentApi.explainQuestion({
         question_content: qItem.content,
         options: qItem.options || [],
-        correct_option: rightOpt ? `${rightOpt.option_key || ''}. ${rightOpt.content}` : '',
-        selected_option: chosenOpt ? `${chosenOpt.option_key || ''}. ${chosenOpt.content}` : '',
+        correct_option: correctOptStr,
+        selected_option: selectedOptStr,
         existing_explanation: qItem.explanation || '',
         mode
       })
@@ -193,19 +238,43 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
   const executeSubmit = async () => {
     setIsSubmitting(true)
     try {
-      const payloadAnswers = questions.map((q: any) => ({
-        question_id: Number(q.id),
-        selected_option_id: answers[q.id] ?? null
-      }))
+      const payloadAnswers = questions.map((q: any) => {
+        const qType = q.question_type || 'single_choice'
+        if (qType === 'short_answer') {
+          return {
+            question_id: Number(q.id),
+            selected_option_id: null,
+            answer_text: (shortAnswers[q.id] || '').trim() || null
+          }
+        }
+        if (qType === 'true_false') {
+          const qTf = tfAnswers[q.id] || {}
+          const hasAny = Object.keys(qTf).length > 0
+          return {
+            question_id: Number(q.id),
+            selected_option_id: null,
+            answer_text: hasAny ? JSON.stringify(qTf) : null,
+            tf_answers: qTf
+          }
+        }
+        return {
+          question_id: Number(q.id),
+          selected_option_id: answers[q.id] ?? null
+        }
+      })
 
-      const res = isCustomPractice
+      const res = isRecoveryPractice
+        ? await studentApi.submitRecovery({
+            answers: payloadAnswers
+          })
+        : isCustomPractice
         ? await studentApi.submitPractice({
             title: exam?.title || 'Luyện tập theo chủ đề',
             answers: payloadAnswers
           })
         : await studentApi.submitExam(targetExamId, {
             attempt_id: targetAttemptId,
-            answers: payloadAnswers.filter((a) => a.selected_option_id !== null) as any,
+            answers: payloadAnswers,
             duration_seconds: initialDuration - secondsLeft,
             cheatWarnings
           })
@@ -238,7 +307,7 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
         <View style={styles.topbarLeft}>
           <Text style={styles.examCode}>{exam?.code}</Text>
           <Text style={styles.progressText}>
-            Đã làm: {Object.keys(answers).length}/{questions.length} câu
+            Đã làm: {answeredCount}/{questions.length} câu
           </Text>
         </View>
 
@@ -285,6 +354,7 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
         totalQuestions={questions.length}
         currentIndex={currentIndex}
         answers={answers}
+        answeredMap={answeredMap}
         flagged={flaggedQuestions}
         questionIds={questionIds}
         onSelectIndex={setCurrentIndex}
@@ -343,35 +413,177 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
             />
           ) : null}
 
-          <Text style={styles.optionSectionTitle}>Chọn 1 đáp án chính xác:</Text>
-          <View style={styles.optionsList}>
-            {(currentQ.options || []).map((opt: any, optIdx: number) => {
-              const letter = String.fromCharCode(65 + optIdx)
-              const isSelected = answers[currentQ.id] === opt.id
+          <Text style={styles.optionSectionTitle}>
+            {currentQ.question_type === 'true_false'
+              ? 'Xét Đúng / Sai cho 4 mệnh đề a, b, c, d:'
+              : currentQ.question_type === 'short_answer'
+              ? 'Nhập câu trả lời ngắn của bạn:'
+              : 'Chọn 1 đáp án chính xác:'}
+          </Text>
 
-              return (
-                <TouchableOpacity
-                  key={opt.id || optIdx}
-                  style={[styles.optionCard, isSelected && styles.optionCardSelected]}
-                  onPress={() => handleSelectOption(currentQ.id, opt.id)}
-                  activeOpacity={0.7}
-                >
-                  <View style={[styles.optionKey, isSelected && styles.optionKeySelected]}>
-                    <Text style={[styles.optionKeyText, isSelected && styles.optionKeyTextSelected]}>
-                      {letter}
-                    </Text>
-                  </View>
+          {currentQ.question_type === 'short_answer' ? (
+            <View
+              style={{
+                padding: SPACING.md,
+                borderRadius: RADIUS.lg,
+                backgroundColor: colors.panelSolid,
+                borderWidth: 1.5,
+                borderColor: (shortAnswers[currentQ.id] || '').trim() ? colors.success : colors.cardBorder,
+                gap: 8
+              }}
+            >
+              <TextInput
+                value={shortAnswers[currentQ.id] || ''}
+                onChangeText={(txt) =>
+                  setShortAnswers((prev) => ({ ...prev, [currentQ.id]: txt }))
+                }
+                placeholder="Nhập đáp số hoặc từ khóa ngắn (VD: 2.5 hoặc 2,5)..."
+                placeholderTextColor={colors.textMuted}
+                style={{
+                  paddingHorizontal: 14,
+                  paddingVertical: 12,
+                  borderRadius: RADIUS.md,
+                  backgroundColor: colors.subtleBg,
+                  borderWidth: 1,
+                  borderColor: colors.cardBorder,
+                  color: colors.text,
+                  fontSize: 16,
+                  fontWeight: '700'
+                }}
+              />
+              <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                💡 Chấp nhận cả dấu chấm và dấu phẩy thập phân (ví dụ 2,5 = 2.5).
+              </Text>
+            </View>
+          ) : currentQ.question_type === 'true_false' ? (
+            <View style={{ gap: 10 }}>
+              {(currentQ.options || []).map((opt: any, optIdx: number) => {
+                const sKey = (opt.option_key || String.fromCharCode(97 + optIdx)).toLowerCase()
+                const curVal = tfAnswers[currentQ.id]?.[opt.id]
+                const isTrue = curVal === true
+                const isFalse = curVal === false
+                return (
+                  <View
+                    key={opt.id || optIdx}
+                    style={{
+                      padding: SPACING.md,
+                      borderRadius: RADIUS.lg,
+                      backgroundColor: colors.panelSolid,
+                      borderWidth: 1.5,
+                      borderColor: isTrue
+                        ? colors.success
+                        : isFalse
+                        ? colors.danger
+                        : colors.cardBorder,
+                      gap: 10
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+                      <View
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 8,
+                          backgroundColor: 'rgba(139,124,246,0.16)',
+                          justifyContent: 'center',
+                          alignItems: 'center'
+                        }}
+                      >
+                        <Text style={{ color: colors.primary, fontWeight: '800', fontSize: 13 }}>{sKey})</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <MathLatexText content={opt.content} style={{ fontSize: 14 }} />
+                      </View>
+                    </View>
+                    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+                      <TouchableOpacity
+                        onPress={() =>
+                          setTfAnswers((prev) => ({
+                            ...prev,
+                            [currentQ.id]: { ...(prev[currentQ.id] || {}), [opt.id]: true }
+                          }))
+                        }
+                        style={{
+                          paddingHorizontal: 16,
+                          paddingVertical: 8,
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          borderColor: isTrue ? colors.success : colors.cardBorder,
+                          backgroundColor: isTrue ? colors.success : colors.subtleBg
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: '800',
+                            color: isTrue ? '#04130e' : colors.textMuted
+                          }}
+                        >
+                          ✓ Đúng
+                        </Text>
+                      </TouchableOpacity>
 
-                  <View style={{ flex: 1 }}>
-                    <MathLatexText
-                      content={opt.content}
-                      style={[styles.optionContent, isSelected && styles.optionContentSelected]}
-                    />
+                      <TouchableOpacity
+                        onPress={() =>
+                          setTfAnswers((prev) => ({
+                            ...prev,
+                            [currentQ.id]: { ...(prev[currentQ.id] || {}), [opt.id]: false }
+                          }))
+                        }
+                        style={{
+                          paddingHorizontal: 16,
+                          paddingVertical: 8,
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          borderColor: isFalse ? colors.danger : colors.cardBorder,
+                          backgroundColor: isFalse ? colors.danger : colors.subtleBg
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: '800',
+                            color: isFalse ? '#fff' : colors.textMuted
+                          }}
+                        >
+                          ✕ Sai
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
-                </TouchableOpacity>
-              )
-            })}
-          </View>
+                )
+              })}
+            </View>
+          ) : (
+            <View style={styles.optionsList}>
+              {(currentQ.options || []).map((opt: any, optIdx: number) => {
+                const letter = opt.option_key || String.fromCharCode(65 + optIdx)
+                const isSelected = answers[currentQ.id] === opt.id
+
+                return (
+                  <TouchableOpacity
+                    key={opt.id || optIdx}
+                    style={[styles.optionCard, isSelected && styles.optionCardSelected]}
+                    onPress={() => handleSelectOption(currentQ.id, opt.id)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={[styles.optionKey, isSelected && styles.optionKeySelected]}>
+                      <Text style={[styles.optionKeyText, isSelected && styles.optionKeyTextSelected]}>
+                        {letter}
+                      </Text>
+                    </View>
+
+                    <View style={{ flex: 1 }}>
+                      <MathLatexText
+                        content={opt.content}
+                        style={[styles.optionContent, isSelected && styles.optionContentSelected]}
+                      />
+                    </View>
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+          )}
         </ScrollView>
       ) : (
         <View style={styles.center}>
@@ -510,6 +722,12 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
                               CHÍNH XÁC (+{q.points_earned ?? (10 / reviewQuestions.length).toFixed(1)}đ)
                             </Text>
                           </View>
+                        ) : Number(q.points_earned) > 0 ? (
+                          <View style={[styles.resultBadgeRight, { backgroundColor: 'rgba(245,173,82,0.16)', borderColor: 'rgba(245,173,82,0.4)' }]}>
+                            <Text style={{ color: '#f5ad52', fontSize: 10, fontWeight: '800' }}>
+                              ĐÚNG MỘT PHẦN (+{q.points_earned}đ)
+                            </Text>
+                          </View>
                         ) : (
                           <View style={styles.resultBadgeWrong}>
                             <XCircle size={12} color={colors.danger} />
@@ -528,58 +746,128 @@ export const ExamRoomScreen = ({ route, navigation }: any) => {
                         />
                       ) : null}
 
-                      <View style={{ gap: 6 }}>
-                        {(q.options || []).map((opt: any, optIdx: number) => {
-                          const optId = opt.id ?? opt.option_id
-                          const isChosen = (userChoice === optId) || (q.selected_option_id === optId)
-                          const isCorrect = Boolean(opt.is_correct || (correctOptionId && optId === correctOptionId))
-                          const optKey = opt.option_key || String.fromCharCode(65 + optIdx)
-
-                          return (
+                      {q.question_type === 'short_answer' ? (
+                        <View style={{ gap: 6 }}>
+                          <View
+                            style={{
+                              padding: 10,
+                              borderRadius: 8,
+                              backgroundColor: isQuestionRight ? 'rgba(49,213,160,0.12)' : 'rgba(239,95,112,0.12)',
+                              borderWidth: 1,
+                              borderColor: isQuestionRight ? 'rgba(49,213,160,0.35)' : 'rgba(239,95,112,0.35)'
+                            }}
+                          >
+                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: isQuestionRight ? colors.success : colors.danger }}>
+                              Bạn điền: {q.answer_text || shortAnswers[qId] || '(Bỏ trống)'}
+                            </Text>
+                          </View>
+                          {!isQuestionRight && (
                             <View
-                              key={`rev_opt_${optId || optIdx}`}
-                              style={[
-                                styles.reviewOption,
-                                isCorrect && styles.reviewRight,
-                                isChosen && !isCorrect && styles.reviewWrong
-                              ]}
+                              style={{
+                                padding: 10,
+                                borderRadius: 8,
+                                backgroundColor: 'rgba(49,213,160,0.12)',
+                                borderWidth: 1,
+                                borderColor: 'rgba(49,213,160,0.35)'
+                              }}
                             >
-                              {isCorrect ? (
-                                <CheckCircle size={18} color={colors.success} />
-                              ) : isChosen ? (
-                                <XCircle size={18} color={colors.danger} />
-                              ) : (
-                                <View style={styles.optKeyCircle}>
-                                  <Text style={styles.optKeyCircleText}>{optKey}</Text>
-                                </View>
-                              )}
-
-                              <View style={{ flex: 1, marginHorizontal: 6 }}>
-                                <MathLatexText
-                                  content={opt.content}
-                                  style={[
-                                    { fontSize: 13 },
-                                    isCorrect && { color: colors.success, fontWeight: '700' },
-                                    isChosen && !isCorrect && { color: colors.danger, fontWeight: '600' }
-                                  ]}
-                                />
-                              </View>
-
-                              {isCorrect ? (
-                                <View style={styles.correctTagBadge}>
-                                  <Text style={styles.correctTagBadgeText}>
-                                    {isChosen ? '✓ BẠN CHỌN ĐÚNG' : '✓ ĐÁP ÁN ĐÚNG'}
-                                  </Text>
-                                </View>
-                              ) : isChosen ? (
-                                <View style={styles.wrongTagBadge}>
-                                  <Text style={styles.wrongTagBadgeText}>✗ BẠN ĐÃ CHỌN</Text>
-                                </View>
-                              ) : null}
+                              <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.success }}>
+                                ✓ Đáp án đúng: {q.correct_answer_text || '—'}
+                              </Text>
                             </View>
-                          )
-                        })}
-                      </View>
+                          )}
+                        </View>
+                      ) : q.question_type === 'true_false' ? (
+                        <View style={{ gap: 6 }}>
+                          {(q.tf_breakdown || q.options || []).map((st: any, optIdx: number) => {
+                            const sKey = (st.option_key || String.fromCharCode(97 + optIdx)).toLowerCase()
+                            const rightVal =
+                              st.expected !== undefined
+                                ? Boolean(st.expected)
+                                : st.correct_choice !== undefined
+                                ? Boolean(st.correct_choice)
+                                : Boolean(st.is_correct)
+                            const chosenVal =
+                              st.selected !== undefined
+                                ? st.selected
+                                : st.student_choice !== undefined
+                                ? st.student_choice
+                                : tfAnswers[qId]?.[st.option_id || st.id]
+                            const stmtOk =
+                              st.is_stmt_correct !== undefined
+                                ? Boolean(st.is_stmt_correct)
+                                : chosenVal !== null && chosenVal !== undefined && Boolean(chosenVal) === rightVal
+                            return (
+                              <View
+                                key={`rev_tf_${st.option_id || st.id || optIdx}`}
+                                style={[
+                                  styles.reviewOption,
+                                  stmtOk ? styles.reviewRight : styles.reviewWrong,
+                                  { flexDirection: 'column', alignItems: 'flex-start', gap: 4 }
+                                ]}
+                              >
+                                <MathLatexText content={`${sKey}) ${st.content}`} style={{ fontSize: 13 }} />
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: stmtOk ? colors.success : colors.danger }}>
+                                  {stmtOk ? '✓ ' : '✗ '}Bạn chọn: {chosenVal === true ? 'Đúng' : chosenVal === false ? 'Sai' : 'Bỏ trống'} · Đáp án: {rightVal ? 'Đúng' : 'Sai'}
+                                </Text>
+                              </View>
+                            )
+                          })}
+                        </View>
+                      ) : (
+                        <View style={{ gap: 6 }}>
+                          {(q.options || []).map((opt: any, optIdx: number) => {
+                            const optId = opt.id ?? opt.option_id
+                            const isChosen = (userChoice === optId) || (q.selected_option_id === optId)
+                            const isCorrect = Boolean(opt.is_correct || (correctOptionId && optId === correctOptionId))
+                            const optKey = opt.option_key || String.fromCharCode(65 + optIdx)
+
+                            return (
+                              <View
+                                key={`rev_opt_${optId || optIdx}`}
+                                style={[
+                                  styles.reviewOption,
+                                  isCorrect && styles.reviewRight,
+                                  isChosen && !isCorrect && styles.reviewWrong
+                                ]}
+                              >
+                                {isCorrect ? (
+                                  <CheckCircle size={18} color={colors.success} />
+                                ) : isChosen ? (
+                                  <XCircle size={18} color={colors.danger} />
+                                ) : (
+                                  <View style={styles.optKeyCircle}>
+                                    <Text style={styles.optKeyCircleText}>{optKey}</Text>
+                                  </View>
+                                )}
+
+                                <View style={{ flex: 1, marginHorizontal: 6 }}>
+                                  <MathLatexText
+                                    content={opt.content}
+                                    style={[
+                                      { fontSize: 13 },
+                                      isCorrect && { color: colors.success, fontWeight: '700' },
+                                      isChosen && !isCorrect && { color: colors.danger, fontWeight: '600' }
+                                    ]}
+                                  />
+                                </View>
+
+                                {isCorrect ? (
+                                  <View style={styles.correctTagBadge}>
+                                    <Text style={styles.correctTagBadgeText}>
+                                      {isChosen ? '✓ BẠN CHỌN ĐÚNG' : '✓ ĐÁP ÁN ĐÚNG'}
+                                    </Text>
+                                  </View>
+                                ) : isChosen ? (
+                                  <View style={styles.wrongTagBadge}>
+                                    <Text style={styles.wrongTagBadgeText}>✗ BẠN ĐÃ CHỌN</Text>
+                                  </View>
+                                ) : null}
+                              </View>
+                            )
+                          })}
+                        </View>
+                      )}
 
                       {q.explanation || q.explanation_image_url ? (
                         <View style={styles.explanationBox}>

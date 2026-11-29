@@ -81,6 +81,7 @@ class ExamService {
               content: q.content,
               image_url: q.image_url || null,
               question_type: q.question_type || 'single_choice',
+              correct_answer_text: q.correct_answer_text || null,
               points: q.points !== undefined ? Number(q.points) : 2.0,
               order_index: q.order_index !== undefined ? Number(q.order_index) : i + 1,
               explanation: q.explanation || null,
@@ -115,7 +116,10 @@ class ExamService {
               subject_id: bq.subject_id || subject_id || null,
               content: bq.content,
               image_url: bq.image_url,
+              topic: bq.topic || null,
+              difficulty: bq.difficulty || 'thong_hieu',
               question_type: bq.question_type || 'single_choice',
+              correct_answer_text: bq.correct_answer_text || null,
               points: bq.points || 1.0,
               order_index: i + 1,
               explanation: bq.explanation,
@@ -256,8 +260,8 @@ class ExamService {
       : ['id', 'question_id', 'option_key', 'content'];
 
     const questionAttributes = includeCorrectAnswers
-      ? ['id', 'exam_id', 'content', 'image_url', 'question_type', 'points', 'order_index', 'explanation', 'explanation_image_url']
-      : ['id', 'exam_id', 'content', 'image_url', 'question_type', 'points', 'order_index'];
+      ? ['id', 'exam_id', 'content', 'image_url', 'question_type', 'correct_answer_text', 'topic', 'difficulty', 'points', 'order_index', 'explanation', 'explanation_image_url']
+      : ['id', 'exam_id', 'content', 'image_url', 'question_type', 'topic', 'difficulty', 'points', 'order_index'];
 
     const exam = await Exam.findByPk(examId, {
       include: [
@@ -568,6 +572,7 @@ class ExamService {
       content: bq.content,
       image_url: bq.image_url,
       question_type: bq.question_type || 'single_choice',
+      correct_answer_text: bq.correct_answer_text || null,
       topic: bq.topic || null,
       difficulty: bq.difficulty || 'thong_hieu',
       points: pointsPerQ,

@@ -1,10 +1,11 @@
-import React, { useMemo } from 'react'
-import { View, Text, StyleSheet, TouchableOpacity, Platform, StatusBar } from 'react-native'
+import React, { useMemo, useState } from 'react'
+import { View, Text, StyleSheet, TouchableOpacity, Platform, StatusBar, Modal, ScrollView } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { RADIUS, SPACING, ThemeColors } from '../constants/theme'
 import { useTheme } from '../context/ThemeContext'
 import { useAuth } from '../context/AuthContext'
-import { LogOut, Coins, Award, Sun, Moon } from 'lucide-react-native'
+import { useSocket } from '../context/SocketContext'
+import { LogOut, Coins, Award, Sun, Moon, Bell, Megaphone, X } from 'lucide-react-native'
 
 interface HeaderProps {
   title?: string
@@ -14,7 +15,9 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ title, subtitle, showUserStats = true }) => {
   const { user, logout } = useAuth()
+  const { broadcasts = [], unreadBroadcastCount = 0, markBroadcastsRead, refreshBroadcasts } = useSocket()
   const { colors, isDark, toggleTheme } = useTheme()
+  const [showBroadcastModal, setShowBroadcastModal] = useState(false)
   const styles = useMemo(() => createStyles(colors), [colors])
   const insets = useSafeAreaInsets()
 
@@ -55,6 +58,43 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, showUserStats =
           </>
         )}
 
+        {/* Chuông lịch sử Thông báo từ Giáo viên (Đồng nhất với Web) */}
+        <TouchableOpacity
+          onPress={() => {
+            setShowBroadcastModal(true)
+            markBroadcastsRead && markBroadcastsRead()
+            refreshBroadcasts && refreshBroadcasts()
+          }}
+          style={[
+            styles.iconBtn,
+            unreadBroadcastCount > 0 && { borderColor: colors.warning, backgroundColor: 'rgba(245,173,82,0.16)' }
+          ]}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          activeOpacity={0.75}
+        >
+          <Bell size={15} color={unreadBroadcastCount > 0 ? colors.warning : colors.primary} />
+          {unreadBroadcastCount > 0 && (
+            <View
+              style={{
+                position: 'absolute',
+                top: -4,
+                right: -4,
+                minWidth: 15,
+                height: 15,
+                borderRadius: 99,
+                backgroundColor: colors.danger,
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingHorizontal: 3
+              }}
+            >
+              <Text style={{ color: '#fff', fontSize: 9, fontWeight: '800' }}>
+                {unreadBroadcastCount}
+              </Text>
+            </View>
+          )}
+        </TouchableOpacity>
+
         {/* Nút chuyển đổi giao diện Sáng / Tối (Hiển thị đúng trạng thái hiện tại) */}
         <TouchableOpacity
           onPress={toggleTheme}
@@ -80,6 +120,79 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, showUserStats =
           </TouchableOpacity>
         )}
       </View>
+
+      {/* Modal Ngăn kéo Thông báo từ Giáo viên */}
+      <Modal visible={showBroadcastModal} transparent animationType="fade" onRequestClose={() => setShowBroadcastModal(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'center', padding: SPACING.lg }}>
+          <View
+            style={{
+              maxHeight: '78%',
+              backgroundColor: colors.panelSolid,
+              borderRadius: RADIUS.xl,
+              borderWidth: 1,
+              borderColor: 'rgba(139,124,246,0.4)',
+              overflow: 'hidden'
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: SPACING.md,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.cardBorder
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Megaphone size={16} color={colors.primary} />
+                <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>
+                  Kênh Thông báo từ Giáo viên ({broadcasts.length})
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setShowBroadcastModal(false)}>
+                <X size={18} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView contentContainerStyle={{ padding: SPACING.md, gap: 10 }}>
+              {broadcasts.length === 0 ? (
+                <Text style={{ textAlign: 'center', color: colors.textMuted, fontSize: 12.5, paddingVertical: 24 }}>
+                  Hiện chưa có thông báo hoặc nhắc nhở nào từ Giáo viên coi thi.
+                </Text>
+              ) : (
+                broadcasts.map((b, idx) => {
+                  const lvl = b.level || 'info'
+                  const lvlColor = lvl === 'urgent' ? colors.danger : lvl === 'warning' ? colors.warning : colors.primary
+                  return (
+                    <View
+                      key={b.id || idx}
+                      style={{
+                        padding: 12,
+                        borderRadius: RADIUS.md,
+                        backgroundColor: colors.subtleBg,
+                        borderWidth: 1,
+                        borderColor: lvl === 'urgent' ? 'rgba(239,95,112,0.4)' : lvl === 'warning' ? 'rgba(245,173,82,0.38)' : colors.cardBorder,
+                        gap: 4
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={{ fontSize: 10.5, fontWeight: '800', color: lvlColor }}>
+                          {lvl === 'urgent' ? '🚨 KHẨN CẤP' : lvl === 'warning' ? '⚠️ NHẮC NHỞ' : '📢 THÔNG BÁO'} · {b.senderName || b.sender_name || 'Giáo viên'}
+                        </Text>
+                        <Text style={{ fontSize: 10, color: colors.textMuted }}>
+                          {b.timestamp ? new Date(b.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : ''}
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 12.5, color: colors.text, lineHeight: 18 }}>{b.message}</Text>
+                    </View>
+                  )
+                })
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   )
 }

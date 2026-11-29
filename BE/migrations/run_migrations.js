@@ -124,6 +124,32 @@ const migrations = [
         WHERE q.topic IS NULL OR q.topic = ''
       `);
     }
+  },
+  {
+    name: '002_add_true_false_short_answer',
+    async up() {
+      console.log('  + Expanding questions.question_type ENUM to include true_false & short_answer ...');
+      await sequelize.query(`
+        ALTER TABLE \`questions\`
+        MODIFY COLUMN \`question_type\` ENUM('single_choice', 'multiple_choice', 'true_false', 'short_answer') NOT NULL DEFAULT 'single_choice'
+      `);
+
+      if (!(await columnExists('questions', 'correct_answer_text'))) {
+        console.log('  + Adding column questions.correct_answer_text ...');
+        await sequelize.query(`
+          ALTER TABLE \`questions\`
+          ADD COLUMN \`correct_answer_text\` VARCHAR(500) NULL DEFAULT NULL AFTER \`question_type\`
+        `);
+      }
+
+      if (!(await columnExists('attempt_details', 'answer_text'))) {
+        console.log('  + Adding column attempt_details.answer_text ...');
+        await sequelize.query(`
+          ALTER TABLE \`attempt_details\`
+          ADD COLUMN \`answer_text\` TEXT NULL DEFAULT NULL AFTER \`selected_option_id\`
+        `);
+      }
+    }
   }
 ];
 

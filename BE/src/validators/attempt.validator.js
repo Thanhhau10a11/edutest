@@ -13,7 +13,9 @@ const submitExamRules = [
   body('answers.*.selected_option_id')
     .optional({ nullable: true })
     .isInt()
-    .withMessage('selected_option_id phải là số nguyên hợp lệ hoặc null')
+    .withMessage('selected_option_id phải là số nguyên hợp lệ hoặc null'),
+  body('answers.*.answer_text')
+    .optional({ nullable: true })
 ];
 
 module.exports = {

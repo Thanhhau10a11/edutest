@@ -5,7 +5,7 @@ class QuestionService {
   /**
    * Lấy danh sách câu hỏi trong ngân hàng câu hỏi
    */
-  static async getAllQuestions({ subjectId = null, search = '', examId = null, topic = '', difficulty = '' }) {
+  static async getAllQuestions({ subjectId = null, search = '', examId = null, topic = '', difficulty = '', questionType = '' }) {
     const where = {};
 
     if (subjectId) {
@@ -22,6 +22,10 @@ class QuestionService {
 
     if (difficulty && ['nhan_biet', 'thong_hieu', 'van_dung', 'van_dung_cao'].includes(difficulty)) {
       where.difficulty = difficulty;
+    }
+
+    if (questionType && ['single_choice', 'multiple_choice', 'true_false', 'short_answer'].includes(questionType)) {
+      where.question_type = questionType;
     }
 
     if (search) {
@@ -122,6 +126,7 @@ class QuestionService {
       content,
       image_url,
       question_type = 'single_choice',
+      correct_answer_text = null,
       points = 2.0,
       explanation,
       explanation_image_url,
@@ -165,6 +170,10 @@ class QuestionService {
         ? difficulty
         : 'thong_hieu';
 
+      const validType = ['single_choice', 'multiple_choice', 'true_false', 'short_answer'].includes(question_type)
+        ? question_type
+        : 'single_choice';
+
       const createdQuestion = await Question.create({
         exam_id: resolvedExamId,
         subject_id: resolvedSubjectId || null,
@@ -172,18 +181,25 @@ class QuestionService {
         difficulty: validDiff,
         content: content.trim(),
         image_url: image_url ? image_url.trim() : null,
-        question_type: question_type || 'single_choice',
+        question_type: validType,
+        correct_answer_text:
+          validType === 'short_answer' && correct_answer_text
+            ? String(correct_answer_text).trim()
+            : null,
         points: Number(points) || 2.0,
         explanation: explanation ? explanation.trim() : null,
         explanation_image_url: explanation_image_url ? explanation_image_url.trim() : null,
         order_index: 0
       }, { transaction });
 
-      // Tạo các options
-      if (Array.isArray(options) && options.length > 0) {
+      // Tạo các options (đối với single_choice và true_false)
+      if (validType !== 'short_answer' && Array.isArray(options) && options.length > 0) {
         const optionRows = options.map((opt, idx) => ({
           question_id: createdQuestion.id,
-          option_key: opt.key || opt.option_key || String.fromCharCode(65 + idx),
+          option_key:
+            opt.key ||
+            opt.option_key ||
+            (validType === 'true_false' ? String.fromCharCode(97 + idx) : String.fromCharCode(65 + idx)),
           content: (opt.content || '').trim(),
           is_correct: Boolean(opt.isCorrect !== undefined ? opt.isCorrect : opt.is_correct)
         }));
@@ -228,6 +244,8 @@ class QuestionService {
       subject_name,
       topic,
       difficulty,
+      question_type,
+      correct_answer_text,
       content,
       image_url,
       explanation,
@@ -241,6 +259,11 @@ class QuestionService {
       if (sub) resolvedSubjectId = sub.id;
     }
 
+    const nextType =
+      question_type && ['single_choice', 'multiple_choice', 'true_false', 'short_answer'].includes(question_type)
+        ? question_type
+        : question.question_type;
+
     const transaction = await sequelize.transaction();
     try {
       await question.update({
@@ -249,17 +272,27 @@ class QuestionService {
         difficulty: difficulty && ['nhan_biet', 'thong_hieu', 'van_dung', 'van_dung_cao'].includes(difficulty)
           ? difficulty
           : question.difficulty,
+        question_type: nextType,
+        correct_answer_text:
+          nextType === 'short_answer'
+            ? (correct_answer_text !== undefined ? (correct_answer_text ? String(correct_answer_text).trim() : null) : question.correct_answer_text)
+            : null,
         content: content ? content.trim() : question.content,
         image_url: image_url !== undefined ? (image_url ? image_url.trim() : null) : question.image_url,
         explanation: explanation !== undefined ? (explanation ? explanation.trim() : null) : question.explanation,
         explanation_image_url: explanation_image_url !== undefined ? (explanation_image_url ? explanation_image_url.trim() : null) : question.explanation_image_url,
       }, { transaction });
 
-      if (Array.isArray(options) && options.length > 0) {
+      if (nextType === 'short_answer') {
+        await QuestionOption.destroy({ where: { question_id: id }, transaction });
+      } else if (Array.isArray(options) && options.length > 0) {
         await QuestionOption.destroy({ where: { question_id: id }, transaction });
         const optionRows = options.map((opt, idx) => ({
           question_id: id,
-          option_key: opt.key || opt.option_key || String.fromCharCode(65 + idx),
+          option_key:
+            opt.key ||
+            opt.option_key ||
+            (nextType === 'true_false' ? String.fromCharCode(97 + idx) : String.fromCharCode(65 + idx)),
           content: (opt.content || '').trim(),
           is_correct: Boolean(opt.isCorrect !== undefined ? opt.isCorrect : opt.is_correct)
         }));

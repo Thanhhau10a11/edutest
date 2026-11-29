@@ -8,13 +8,14 @@ class QuestionController {
    */
   static async getAll(req, res, next) {
     try {
-      const { subject_id, search, exam_id, topic, difficulty } = req.query;
+      const { subject_id, search, exam_id, topic, difficulty, question_type } = req.query;
       const questions = await QuestionService.getAllQuestions({
         subjectId: subject_id ? Number(subject_id) : null,
         search: search || '',
         examId: exam_id ? Number(exam_id) : null,
         topic: topic || '',
-        difficulty: difficulty || ''
+        difficulty: difficulty || '',
+        questionType: question_type || ''
       });
 
       return ApiResponse.success(res, questions, 'Lấy danh sách câu hỏi thành công');

@@ -11,6 +11,7 @@ const {
 const { EXAM_STATUS, WALLET_TYPES } = require('../constants/examStatus');
 const { emitStudentStatusUpdate } = require('../config/socket');
 const { releaseDeviceLock, recordStudentMistakes } = require('../utils/examSecurityStore');
+const { gradeQuestionItem } = require('../utils/questionGrader');
 
 class AttemptService {
   /**
@@ -72,10 +73,10 @@ class AttemptService {
       };
     });
 
-    // Tạo map câu trả lời của học sinh
-    const answerMap = {};
+    // Tạo map câu trả lời của học sinh (hỗ trợ cả single_choice, true_false 4 ý & short_answer)
+    const answerPayloadMap = {};
     answers.forEach((ans) => {
-      answerMap[ans.question_id] = ans.selected_option_id;
+      answerPayloadMap[ans.question_id] = ans;
     });
 
     let rawScore = 0;
@@ -97,31 +98,42 @@ class AttemptService {
 
     orderedQuestionsForGrading.forEach((q) => {
       const qMeta = questionMap[q.id];
-      const selectedOptionId = answerMap[q.id] || null;
-      const isCorrect = Boolean(selectedOptionId && selectedOptionId === qMeta.correctOptionId);
+      const ansPayload = answerPayloadMap[q.id] || {};
+      const graded = gradeQuestionItem({
+        question: q,
+        options: q.options || [],
+        answerPayload: ansPayload,
+        maxPoints: qMeta.points
+      });
 
       maxPossibleScore += qMeta.points;
-      const pointsEarned = isCorrect ? qMeta.points : 0;
-      if (isCorrect) {
+      rawScore += graded.pointsEarned;
+      if (graded.isCorrect) {
         correctCount += 1;
-        rawScore += pointsEarned;
       }
 
       detailRecords.push({
         question_id: q.id,
-        selected_option_id: selectedOptionId,
-        is_correct: isCorrect,
-        points_earned: pointsEarned
+        selected_option_id: graded.selectedOptionId,
+        answer_text: graded.answerText,
+        is_correct: graded.isCorrect,
+        points_earned: graded.pointsEarned
       });
 
       evaluationResults.push({
         question_id: q.id,
+        question_type: q.question_type || 'single_choice',
         content: q.content,
         image_url: q.image_url || null,
-        selected_option_id: selectedOptionId,
+        selected_option_id: graded.selectedOptionId,
+        answer_text: graded.answerText,
         correct_option_id: qMeta.correctOptionId,
-        is_correct: isCorrect,
-        points_earned: pointsEarned,
+        correct_answer_text: q.correct_answer_text || null,
+        tf_breakdown: graded.tfBreakdown || null,
+        tf_matched_count: graded.matchedCount ?? null,
+        tf_total_stmts: graded.totalStmts ?? null,
+        is_correct: graded.isCorrect,
+        points_earned: Number(graded.pointsEarned.toFixed(2)),
         explanation: q.explanation || null,
         explanation_image_url: q.explanation_image_url || null,
         options: (q.options || []).map((opt) => {
@@ -131,7 +143,10 @@ class AttemptService {
             question_id: rawOpt.question_id,
             option_key: rawOpt.option_key,
             content: rawOpt.content,
-            is_correct: Boolean(rawOpt.is_correct || rawOpt.id === qMeta.correctOptionId)
+            is_correct:
+              (q.question_type || 'single_choice') === 'true_false'
+                ? Boolean(rawOpt.is_correct)
+                : Boolean(rawOpt.is_correct || rawOpt.id === qMeta.correctOptionId)
           };
         })
       });

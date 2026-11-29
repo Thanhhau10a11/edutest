@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { STORAGE_KEYS } from '../constants/config'
+import { setOnUnauthorizedCallback } from '../api/client'
 import { studentApi } from '../api/student.api'
 
 export interface StudentUser {
@@ -39,6 +40,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (storedToken && storedUser) {
         setToken(storedToken)
         setUser(JSON.parse(storedUser))
+        // Đồng bộ ngay thông tin hồ sơ & số dư xu/điểm mới nhất từ máy chủ hiện tại
+        try {
+          const res = await studentApi.getProfile()
+          if (res?.success && res?.data) {
+            const freshUser = {
+              ...JSON.parse(storedUser),
+              ...res.data,
+              classroom_name: res.data.classroom?.name || res.data.classroom_name,
+              classroom_id: res.data.class_id || res.data.classroom?.id || res.data.classroom_id
+            }
+            setUser(freshUser)
+            await AsyncStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(freshUser))
+          }
+        } catch {}
       }
     } catch (e) {
       console.error('Error loading stored auth:', e)
@@ -48,7 +63,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 
   useEffect(() => {
+    setOnUnauthorizedCallback(() => {
+      setToken(null)
+      setUser(null)
+    })
     loadStoredAuth()
+    return () => setOnUnauthorizedCallback(null)
   }, [])
 
   const login = async (credentials: { student_code?: string; username?: string; password: string }) => {

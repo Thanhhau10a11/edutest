@@ -109,11 +109,30 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
   const [questions, setQuestions] = useState<any[]>([])
   const [currentQIndex, setCurrentQIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<number, number>>({})
+  const [tfAnswers, setTfAnswers] = useState<Record<number, Record<number, boolean>>>({})
+  const [shortAnswers, setShortAnswers] = useState<Record<number, string>>({})
   const [flaggedQuestions, setFlaggedQuestions] = useState<Record<number, boolean>>({})
   const [remainingSeconds, setRemainingSeconds] = useState(900)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submissionResult, setSubmissionResult] = useState<any>(null)
   const [showReviewSolutions, setShowReviewSolutions] = useState(false)
+
+  const isQuestionAnswered = (q: any) => {
+    if (!q) return false
+    const qType = q.question_type || 'single_choice'
+    if (qType === 'short_answer') {
+      return Boolean((shortAnswers[q.id] || '').trim())
+    }
+    if (qType === 'true_false') {
+      return Object.keys(tfAnswers[q.id] || {}).length > 0
+    }
+    return answers[q.id] !== undefined
+  }
+
+  const answeredQuestionsCount = useMemo(
+    () => questions.filter((q) => isQuestionAnswered(q)).length,
+    [questions, answers, tfAnswers, shortAnswers]
+  )
 
   // PIN & Single-Device Anti-Proxy Lock State
   const [pinModalExam, setPinModalExam] = useState<ExamCardItem | null>(null)
@@ -134,6 +153,22 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
   // Wallet and History State
   const [historyList, setHistoryList] = useState<any[]>([])
   const [walletData, setWalletData] = useState<any>({ balance: { wallet_coins: 80, reward_points: 40 }, transactions: [] })
+  const [selectedHistoryAttempt, setSelectedHistoryAttempt] = useState<any | null>(null)
+  const [isLoadingHistoryDetail, setIsLoadingHistoryDetail] = useState(false)
+
+  const handleOpenHistoryDetail = async (attemptId: number) => {
+    setIsLoadingHistoryDetail(true)
+    try {
+      const res = await api.student.getAttemptResult(attemptId)
+      if (res?.data) {
+        setSelectedHistoryAttempt(res.data)
+      }
+    } catch (err: any) {
+      alert(err.message || 'Không thể tải chi tiết bài làm này')
+    } finally {
+      setIsLoadingHistoryDetail(false)
+    }
+  }
 
   // Live Teacher-Student Broadcast & Anti-Cheat State
   const [broadcasts, setBroadcasts] = useState<TeacherBroadcastPayload[]>([])
@@ -229,13 +264,36 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
       [qId]: { ...prev[qId], loading: true, mode }
     }))
     try {
-      const rightOpt = (resItem.options || []).find((o: any) => o.id === resItem.correct_option_id)
-      const chosenOpt = (resItem.options || []).find((o: any) => o.id === resItem.selected_option_id)
+      const qType = resItem.question_type || 'single_choice'
+      let correctOptionStr = ''
+      let selectedOptionStr = ''
+
+      if (qType === 'short_answer') {
+        correctOptionStr = resItem.correct_answer_text || ''
+        selectedOptionStr = resItem.answer_text || 'Bỏ trống'
+      } else if (qType === 'true_false') {
+        const bd = resItem.tf_breakdown || []
+        correctOptionStr = bd
+          .map((s: any) => `${s.option_key}) ${(s.expected ?? s.correct_choice) ? 'Đúng' : 'Sai'}`)
+          .join('; ')
+        selectedOptionStr = bd
+          .map((s: any) => {
+            const sel = s.selected !== undefined ? s.selected : s.student_choice
+            return `${s.option_key}) ${sel === true ? 'Đúng' : sel === false ? 'Sai' : 'Bỏ trống'}`
+          })
+          .join('; ')
+      } else {
+        const rightOpt = (resItem.options || []).find((o: any) => o.id === resItem.correct_option_id)
+        const chosenOpt = (resItem.options || []).find((o: any) => o.id === resItem.selected_option_id)
+        correctOptionStr = rightOpt ? `${rightOpt.option_key}. ${rightOpt.content}` : ''
+        selectedOptionStr = chosenOpt ? `${chosenOpt.option_key}. ${chosenOpt.content}` : ''
+      }
+
       const resp = await api.chat.explainQuestion({
         question_content: resItem.content,
         options: resItem.options || [],
-        correct_option: rightOpt ? `${rightOpt.option_key}. ${rightOpt.content}` : '',
-        selected_option: chosenOpt ? `${chosenOpt.option_key}. ${chosenOpt.content}` : '',
+        correct_option: correctOptionStr,
+        selected_option: selectedOptionStr,
         existing_explanation: resItem.explanation || '',
         mode
       })
@@ -279,6 +337,8 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
         })
         setQuestions(res.data.questions)
         setAnswers({})
+        setTfAnswers({})
+        setShortAnswers({})
         setCurrentQIndex(0)
         setRemainingSeconds((res.data.duration_minutes || 15) * 60)
         window.history.pushState({ mode: 'testing' }, '')
@@ -323,6 +383,31 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
     const labels = ['A', 'B', 'C', 'D', 'E', 'F']
     const qShuffled = shuffleArr(rawQuestions)
     return qShuffled.map((q: any, idx: number) => {
+      const qType = q.question_type || 'single_choice'
+      if (qType === 'short_answer') {
+        return {
+          ...q,
+          question_type: qType,
+          display_order: idx + 1,
+          options: []
+        }
+      }
+      if (qType === 'true_false') {
+        const tfKeys = ['a', 'b', 'c', 'd']
+        const tfOpts = [...(q.options || [])]
+          .sort((a: any, b: any) => String(a.option_key || '').localeCompare(String(b.option_key || '')))
+          .map((opt: any, oIdx: number) => ({
+            ...opt,
+            original_option_key: opt.original_option_key || opt.option_key,
+            option_key: (opt.option_key || tfKeys[oIdx] || String.fromCharCode(97 + oIdx)).toLowerCase()
+          }))
+        return {
+          ...q,
+          question_type: qType,
+          display_order: idx + 1,
+          options: tfOpts
+        }
+      }
       const opts = shuffleArr(q.options || []).map((opt: any, oIdx: number) => ({
         ...opt,
         original_option_key: opt.original_option_key || opt.option_key,
@@ -330,6 +415,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
       }))
       return {
         ...q,
+        question_type: qType,
         display_order: idx + 1,
         options: opts
       }
@@ -554,13 +640,15 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
         const cacheKey = `edutest_answers_${exam.id}`
         try {
           const saved = localStorage.getItem(cacheKey)
-          if (saved) {
-            setAnswers(JSON.parse(saved))
-          } else {
-            setAnswers({})
-          }
+          setAnswers(saved ? JSON.parse(saved) : {})
+          const savedTf = localStorage.getItem(`edutest_tf_${exam.id}`)
+          setTfAnswers(savedTf ? JSON.parse(savedTf) : {})
+          const savedShort = localStorage.getItem(`edutest_short_${exam.id}`)
+          setShortAnswers(savedShort ? JSON.parse(savedShort) : {})
         } catch {
           setAnswers({})
+          setTfAnswers({})
+          setShortAnswers({})
         }
 
         // Ensure questions & options A-B-C-D are shuffled per student
@@ -633,6 +721,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
     const seedVal = Date.now()
     const normalized = pool.map((m: any) => ({
       id: m.question_id || m.id,
+      question_type: m.question_type || 'single_choice',
       content: m.content,
       image_url: m.image_url,
       points: Number((10 / pool.length).toFixed(2)),
@@ -657,6 +746,8 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
     })
     setQuestions(shuffledRecoveryQuestions)
     setAnswers({})
+    setTfAnswers({})
+    setShortAnswers({})
     setCurrentQIndex(0)
     setRemainingSeconds(Math.max(10, shuffledRecoveryQuestions.length * 2) * 60)
     window.history.pushState({ mode: 'testing' }, '')
@@ -669,10 +760,30 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
     setIsSubmitting(true)
 
     // Send all questions in the student's shuffled display order so backend grades & returns in the same order
-    const formattedAnswers = questions.map((q: any) => ({
-      question_id: Number(q.id),
-      selected_option_id: answers[q.id] ?? null
-    }))
+    const formattedAnswers = questions.map((q: any) => {
+      const qType = q.question_type || 'single_choice'
+      if (qType === 'short_answer') {
+        return {
+          question_id: Number(q.id),
+          selected_option_id: null,
+          answer_text: (shortAnswers[q.id] || '').trim() || null
+        }
+      }
+      if (qType === 'true_false') {
+        const qTf = tfAnswers[q.id] || {}
+        const hasAny = Object.keys(qTf).length > 0
+        return {
+          question_id: Number(q.id),
+          selected_option_id: null,
+          answer_text: hasAny ? JSON.stringify(qTf) : null,
+          tf_answers: qTf
+        }
+      }
+      return {
+        question_id: Number(q.id),
+        selected_option_id: answers[q.id] ?? null
+      }
+    })
 
     try {
       const res = isRecoverySession
@@ -682,11 +793,15 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
         : await api.student.submitExam(currentExam.id, { answers: formattedAnswers })
 
       if (res.data) {
-        // Align options in questions_result with the student's shuffled A-B-C-D option order
+        // Align options in questions_result with the student's shuffled A-B-C-D option order (only for single_choice)
         const studentQMap = new Map<number, any>()
         questions.forEach((q: any) => studentQMap.set(Number(q.id), q))
 
         const alignedQuestionsResult = (res.data.questions_result || []).map((qRes: any) => {
+          const qType = qRes.question_type || 'single_choice'
+          if (qType !== 'single_choice') {
+            return qRes
+          }
           const localQ = studentQMap.get(Number(qRes.question_id))
           if (!localQ || !Array.isArray(localQ.options)) return qRes
           const serverOptMap = new Map<number, any>()
@@ -711,6 +826,8 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
         })
         // Clear cached answers
         localStorage.removeItem(`edutest_answers_${currentExam.id}`)
+        localStorage.removeItem(`edutest_tf_${currentExam.id}`)
+        localStorage.removeItem(`edutest_short_${currentExam.id}`)
         await refreshUserData()
         await fetchAvailableExams()
         await fetchWalletAndHistory()
@@ -805,6 +922,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                 type="button"
                 onClick={() => {
                   setActiveTab('exams')
+                  fetchAvailableExams()
                   setIsMobileSidebarOpen(false)
                 }}
                 className={`nav-item ${activeTab === 'exams' ? 'active' : ''}`}
@@ -866,6 +984,8 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                 type="button"
                 onClick={() => {
                   setActiveTab('history')
+                  fetchWalletAndHistory()
+                  refreshUserData()
                   setIsMobileSidebarOpen(false)
                 }}
                 className={`nav-item ${activeTab === 'history' ? 'active' : ''}`}
@@ -879,6 +999,8 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                 type="button"
                 onClick={() => {
                   setActiveTab('wallet')
+                  fetchWalletAndHistory()
+                  refreshUserData()
                   setIsMobileSidebarOpen(false)
                 }}
                 className={`nav-item ${activeTab === 'wallet' ? 'active' : ''}`}
@@ -1011,7 +1133,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                 borderRight: '1px solid var(--line)'
               }}
             >
-              {Object.keys(answers).length}/{questions.length} câu
+              {answeredQuestionsCount}/{questions.length} câu
             </span>
             {unreadBroadcastCount > 0 && (
               <span
@@ -1119,7 +1241,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
 
               <div className="exam-progress">
                 <span>TIẾN ĐỘ</span>
-                <strong>{Object.keys(answers).length} / {questions.length}</strong>
+                <strong>{answeredQuestionsCount} / {questions.length}</strong>
               </div>
 
               <div className="countdown" style={{ borderColor: remainingSeconds < 180 ? 'rgba(239,95,112,0.5)' : undefined, color: remainingSeconds < 180 ? '#ef5f70' : undefined }}>
@@ -2187,7 +2309,22 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
           <section className="question-area">
             <div className="question-meta">
               <span>CÂU HỎI {currentQIndex + 1} / {questions.length}</span>
-              <span className="question-tag">Trắc nghiệm</span>
+              <span
+                className="question-tag"
+                style={
+                  activeQ.question_type === 'true_false'
+                    ? { background: 'rgba(49,213,160,0.14)', color: '#31d5a0', border: '1px solid rgba(49,213,160,0.35)' }
+                    : activeQ.question_type === 'short_answer'
+                    ? { background: 'rgba(245,173,82,0.16)', color: '#f5ad52', border: '1px solid rgba(245,173,82,0.38)' }
+                    : undefined
+                }
+              >
+                {activeQ.question_type === 'true_false'
+                  ? 'Đúng / Sai (4 ý a, b, c, d)'
+                  : activeQ.question_type === 'short_answer'
+                  ? 'Trả lời ngắn'
+                  : 'Trắc nghiệm 4 đáp án'}
+              </span>
               <span
                 style={{
                   display: 'inline-flex',
@@ -2201,7 +2338,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                   fontWeight: 600
                 }}
               >
-                <Shuffle size={11} /> Thứ tự câu & đáp án A-B-C-D ngẫu nhiên ({currentExam?.variant_code || 'MĐ-Riêng'})
+                <Shuffle size={11} /> Thứ tự câu & đáp án ngẫu nhiên ({currentExam?.variant_code || 'MĐ-Riêng'})
               </span>
               <span style={{ marginLeft: 'auto', color: '#f5ad52', fontSize: 11, fontWeight: 600 }}>{activeQ.points || 2.0} điểm</span>
               <button
@@ -2243,31 +2380,191 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
               </div>
             )}
 
-            <p className="question-help">Chọn một phương án đúng nhất bằng cách bấm vào các ô bên dưới.</p>
+            <p className="question-help">
+              {activeQ.question_type === 'true_false'
+                ? 'Xét tính Đúng hoặc Sai cho cả 4 mệnh đề a), b), c), d) bên dưới (Thang điểm: đúng 1 ý = 10%, 2 ý = 25%, 3 ý = 50%, 4 ý = 100%).'
+                : activeQ.question_type === 'short_answer'
+                ? 'Nhập đáp số hoặc câu trả lời ngắn gọn của bạn vào ô bên dưới (hệ thống chấp nhận cả dấu phẩy hoặc dấu chấm thập phân, ví dụ 2,5 hoặc 2.5).'
+                : 'Chọn một phương án đúng nhất bằng cách bấm vào các ô bên dưới.'}
+            </p>
 
-            {/* Options List */}
-            <div className="answer-list">
-              {(activeQ.options || []).map((opt: any, index: number) => {
-                const isSelected = answers[activeQ.id] === opt.id
-                return (
-                  <button
-                    key={opt.id || index}
-                    onClick={() => {
-                      const updated = { ...answers, [activeQ.id]: opt.id }
-                      setAnswers(updated)
-                      if (currentExam?.id) {
-                        localStorage.setItem(`edutest_answers_${currentExam.id}`, JSON.stringify(updated))
-                      }
-                    }}
-                    className={`answer-card ${isSelected ? 'selected' : ''}`}
-                  >
-                    <span className="answer-key">{opt.option_key || String.fromCharCode(65 + index)}</span>
-                    <span>{cleanMathText(opt.content)}</span>
-                    {isSelected && <Check size={18} color="#31d5a0" style={{ marginLeft: 'auto' }} />}
-                  </button>
-                )
-              })}
-            </div>
+            {/* Answer Input Area by Question Type */}
+            {activeQ.question_type === 'short_answer' ? (
+              <div
+                style={{
+                  marginTop: 14,
+                  padding: '20px 22px',
+                  borderRadius: 14,
+                  background: 'var(--panel)',
+                  border: `1.5px solid ${(shortAnswers[activeQ.id] || '').trim() ? '#31d5a0' : 'var(--line)'}`,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>
+                    CÂU TRẢ LỜI NGẮN CỦA BẠN:
+                  </label>
+                  {(shortAnswers[activeQ.id] || '').trim() && (
+                    <span style={{ fontSize: 11, fontWeight: 700, color: '#31d5a0', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <CheckCircle2 size={13} /> Đã ghi nhận câu trả lời
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={shortAnswers[activeQ.id] || ''}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    const updated = { ...shortAnswers, [activeQ.id]: val }
+                    setShortAnswers(updated)
+                    if (currentExam?.id) {
+                      localStorage.setItem(`edutest_short_${currentExam.id}`, JSON.stringify(updated))
+                    }
+                  }}
+                  placeholder="Nhập đáp số hoặc câu trả lời ngắn tại đây..."
+                  style={{
+                    width: '100%',
+                    padding: '13px 16px',
+                    borderRadius: 11,
+                    border: '1px solid var(--line)',
+                    background: 'rgba(139,124,246,0.06)',
+                    color: 'var(--text)',
+                    fontSize: 16,
+                    fontWeight: 700,
+                    outline: 'none'
+                  }}
+                />
+              </div>
+            ) : activeQ.question_type === 'true_false' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 11, marginTop: 12 }}>
+                {(activeQ.options || []).map((opt: any, index: number) => {
+                  const optKey = (opt.option_key || String.fromCharCode(97 + index)).toLowerCase()
+                  const currentChoice = tfAnswers[activeQ.id]?.[opt.id]
+                  const chosenTrue = currentChoice === true
+                  const chosenFalse = currentChoice === false
+                  return (
+                    <div
+                      key={opt.id || index}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 14,
+                        padding: '14px 16px',
+                        borderRadius: 13,
+                        background: 'var(--panel)',
+                        border: `1.5px solid ${
+                          chosenTrue
+                            ? 'rgba(49,213,160,0.55)'
+                            : chosenFalse
+                            ? 'rgba(239,95,112,0.55)'
+                            : 'var(--line)'
+                        }`,
+                        flexWrap: 'wrap'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 280px' }}>
+                        <span
+                          style={{
+                            width: 30,
+                            height: 30,
+                            borderRadius: 8,
+                            background: 'rgba(139,124,246,0.16)',
+                            color: '#a78bfa',
+                            fontWeight: 800,
+                            fontSize: 13.5,
+                            display: 'grid',
+                            placeItems: 'center',
+                            flexShrink: 0
+                          }}
+                        >
+                          {optKey})
+                        </span>
+                        <span style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--text)', lineHeight: 1.45 }}>
+                          {cleanMathText(opt.content)}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextForQ = { ...(tfAnswers[activeQ.id] || {}), [opt.id]: true }
+                            const updated = { ...tfAnswers, [activeQ.id]: nextForQ }
+                            setTfAnswers(updated)
+                            if (currentExam?.id) {
+                              localStorage.setItem(`edutest_tf_${currentExam.id}`, JSON.stringify(updated))
+                            }
+                          }}
+                          style={{
+                            padding: '8px 16px',
+                            borderRadius: 9,
+                            border: `1.5px solid ${chosenTrue ? '#31d5a0' : 'var(--line)'}`,
+                            background: chosenTrue ? '#31d5a0' : 'transparent',
+                            color: chosenTrue ? '#04130e' : 'var(--muted)',
+                            fontWeight: 800,
+                            fontSize: 13,
+                            cursor: 'pointer',
+                            minWidth: 82
+                          }}
+                        >
+                          ✓ Đúng
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextForQ = { ...(tfAnswers[activeQ.id] || {}), [opt.id]: false }
+                            const updated = { ...tfAnswers, [activeQ.id]: nextForQ }
+                            setTfAnswers(updated)
+                            if (currentExam?.id) {
+                              localStorage.setItem(`edutest_tf_${currentExam.id}`, JSON.stringify(updated))
+                            }
+                          }}
+                          style={{
+                            padding: '8px 16px',
+                            borderRadius: 9,
+                            border: `1.5px solid ${chosenFalse ? '#ef5f70' : 'var(--line)'}`,
+                            background: chosenFalse ? '#ef5f70' : 'transparent',
+                            color: chosenFalse ? '#fff' : 'var(--muted)',
+                            fontWeight: 800,
+                            fontSize: 13,
+                            cursor: 'pointer',
+                            minWidth: 82
+                          }}
+                        >
+                          ✕ Sai
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="answer-list">
+                {(activeQ.options || []).map((opt: any, index: number) => {
+                  const isSelected = answers[activeQ.id] === opt.id
+                  return (
+                    <button
+                      key={opt.id || index}
+                      onClick={() => {
+                        const updated = { ...answers, [activeQ.id]: opt.id }
+                        setAnswers(updated)
+                        if (currentExam?.id) {
+                          localStorage.setItem(`edutest_answers_${currentExam.id}`, JSON.stringify(updated))
+                        }
+                      }}
+                      className={`answer-card ${isSelected ? 'selected' : ''}`}
+                    >
+                      <span className="answer-key">{opt.option_key || String.fromCharCode(65 + index)}</span>
+                      <span>{cleanMathText(opt.content)}</span>
+                      {isSelected && <Check size={18} color="#31d5a0" style={{ marginLeft: 'auto' }} />}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
 
             {/* Navigation Bottom Footer */}
             <div className="question-footer">
@@ -2306,7 +2603,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
             <div>
               <h2>Bảng câu hỏi</h2>
               <p>
-                {Object.keys(answers).length} / {questions.length} đã trả lời
+                {answeredQuestionsCount} / {questions.length} đã trả lời
                 {Object.values(flaggedQuestions).filter(Boolean).length > 0 && (
                   <span style={{ color: '#fbbf24', marginLeft: 8, fontWeight: 700 }}>
                     · ⚑ {Object.values(flaggedQuestions).filter(Boolean).length} đánh dấu
@@ -2317,7 +2614,7 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
 
             <div className="question-grid">
               {questions.map((q, idx) => {
-                const isAnswered = answers[q.id] !== undefined
+                const isAnswered = isQuestionAnswered(q)
                 const isCurrent = currentQIndex === idx
                 const isFlagged = Boolean(flaggedQuestions[q.id])
                 return (
@@ -2639,48 +2936,324 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {historyList.map((item: any) => (
-                  <div
-                    key={item.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '14px 16px',
-                      borderRadius: 12,
-                      background: 'rgba(255,255,255,0.025)',
-                      border: '1px solid var(--line)'
-                    }}
-                  >
-                    <div>
-                      <strong style={{ fontSize: 14, color: '#fff', display: 'block' }}>
-                        {item.exam?.title || 'Đề kiểm tra trực tuyến'} ({item.exam?.code || 'DE_THI'})
-                      </strong>
-                      <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                        Trạng thái: {item.status === 'completed' ? 'Đã hoàn thành' : 'Đang làm'} · Đúng {item.correct_answers_count ?? 0}/{item.exam?.total_questions ?? 5} câu
-                      </span>
-                      {item.teacher_note && (
-                        <div style={{ marginTop: 6, padding: '6px 10px', borderRadius: 8, background: 'rgba(245,173,82,0.1)', border: '1px solid rgba(245,173,82,0.3)', fontSize: 11.5, color: '#fde68a' }}>
-                          📝 <strong>Nhận xét GV:</strong> {item.teacher_note}
-                        </div>
-                      )}
+                {historyList.map((item: any) => {
+                  const submittedTime = item.submitted_at || item.created_at || item.createdAt
+                  return (
+                    <div
+                      key={item.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                        padding: '14px 16px',
+                        borderRadius: 12,
+                        background: 'rgba(255,255,255,0.025)',
+                        border: '1px solid var(--line)'
+                      }}
+                    >
+                      <div>
+                        <strong style={{ fontSize: 14, color: '#fff', display: 'block' }}>
+                          {item.exam?.title || 'Đề kiểm tra trực tuyến'} ({item.exam?.code || 'DE_THI'})
+                        </strong>
+                        <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                          Trạng thái: {item.status === 'completed' ? 'Đã hoàn thành' : 'Đang làm'} · Đúng {item.correct_answers_count ?? 0}/{item.exam?.total_questions ?? 5} câu
+                          {submittedTime ? ` · ${new Date(submittedTime).toLocaleString('vi-VN')}` : ''}
+                        </span>
+                        {item.teacher_note && (
+                          <div style={{ marginTop: 6, padding: '6px 10px', borderRadius: 8, background: 'rgba(245,173,82,0.1)', border: '1px solid rgba(245,173,82,0.3)', fontSize: 11.5, color: '#fde68a' }}>
+                            📝 <strong>Nhận xét GV:</strong> {item.teacher_note}
+                          </div>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 18, color: Number(item.total_score ?? 0) >= 5 ? '#31d5a0' : '#ef5f70' }}>
+                          {item.total_score ?? 0} / 10đ
+                        </strong>
+                        <button
+                          type="button"
+                          disabled={isLoadingHistoryDetail}
+                          onClick={() => handleOpenHistoryDetail(item.id)}
+                          className="primary-button"
+                          style={{ padding: '7px 12px', fontSize: 11.5 }}
+                        >
+                          <FileText size={13} /> Xem chi tiết bài làm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('recovery')
+                            fetchRecoveryQuestions()
+                          }}
+                          className="secondary-button"
+                          style={{ fontSize: 11.5 }}
+                        >
+                          Ôn lại câu sai
+                        </button>
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                      <strong style={{ fontSize: 18, color: '#31d5a0' }}>{item.total_score ?? 0} / 10đ</strong>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('recovery')}
-                        className="secondary-button"
-                        style={{ fontSize: 11.5 }}
-                      >
-                        Ôn lại câu sai
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
+
+          {/* Modal Chi tiết lượt thi (Đồng nhất 100% với Mobile App) */}
+          <AnimatePresence>
+            {selectedHistoryAttempt && (
+              <div className="modal-overlay" onClick={() => setSelectedHistoryAttempt(null)}>
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="panel"
+                  style={{
+                    width: 'min(860px, 95vw)',
+                    maxHeight: '88vh',
+                    overflowY: 'auto',
+                    padding: '24px 26px',
+                    borderRadius: 18
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 16 }}>
+                    <div>
+                      <span className="eyebrow" style={{ color: '#a78bfa' }}>
+                        <History size={13} /> CHI TIẾT BÀI LÀM & LỜI GIẢI
+                      </span>
+                      <h3 style={{ margin: '4px 0', fontSize: 19, color: '#fff' }}>
+                        {selectedHistoryAttempt.exam?.title || 'Đề kiểm tra'} ({selectedHistoryAttempt.exam?.code || 'DE_THI'})
+                      </h3>
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                        Điểm đạt: <strong style={{ color: '#31d5a0' }}>{selectedHistoryAttempt.total_score ?? 0}/10đ</strong> · Đúng{' '}
+                        {selectedHistoryAttempt.correct_answers_count ?? 0}/{(selectedHistoryAttempt.details || []).length} câu
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedHistoryAttempt(null)}
+                      className="secondary-button"
+                      style={{ padding: '6px 12px', fontSize: 12 }}
+                    >
+                      <X size={15} /> Đóng
+                    </button>
+                  </div>
+
+                  {selectedHistoryAttempt.teacher_note && (
+                    <div
+                      style={{
+                        marginBottom: 16,
+                        padding: '10px 14px',
+                        borderRadius: 10,
+                        background: 'rgba(245,173,82,0.1)',
+                        border: '1px solid rgba(245,173,82,0.35)',
+                        fontSize: 12.5,
+                        color: '#fde68a'
+                      }}
+                    >
+                      📝 <strong>Nhận xét của Giáo viên:</strong> {selectedHistoryAttempt.teacher_note}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    {(selectedHistoryAttempt.details || []).map((d: any, idx: number) => {
+                      const q = d.question || {}
+                      const qType = q.question_type || 'single_choice'
+                      const isRight = Boolean(d.is_correct)
+                      return (
+                        <div
+                          key={d.id || idx}
+                          style={{
+                            padding: '14px 16px',
+                            borderRadius: 12,
+                            background: 'rgba(255,255,255,0.025)',
+                            border: `1px solid ${isRight ? 'rgba(49,213,160,0.35)' : Number(d.points_earned) > 0 ? 'rgba(245,173,82,0.35)' : 'rgba(239,95,112,0.32)'}`
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                            <strong style={{ fontSize: 12.5, color: '#fff' }}>
+                              CÂU {idx + 1}{' '}
+                              <span style={{ color: '#a78bfa', fontWeight: 600, fontSize: 11 }}>
+                                · {qType === 'true_false' ? 'Đúng/Sai 4 ý' : qType === 'short_answer' ? 'Trả lời ngắn' : 'Trắc nghiệm'}
+                              </span>
+                            </strong>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 700,
+                                color: isRight ? '#31d5a0' : Number(d.points_earned) > 0 ? '#f5ad52' : '#ef5f70'
+                              }}
+                            >
+                              {isRight
+                                ? `✓ ĐÚNG (+${d.points_earned ?? 0}đ)`
+                                : Number(d.points_earned) > 0
+                                ? `◑ ĐÚNG MỘT PHẦN (+${d.points_earned}đ)`
+                                : '✗ CHƯA ĐÚNG'}
+                            </span>
+                          </div>
+
+                          <p style={{ margin: '0 0 10px', fontSize: 13.5, color: 'var(--text)', lineHeight: 1.5 }}>
+                            {cleanMathText(q.content || '')}
+                          </p>
+
+                          {q.image_url && (
+                            <div className="question-img-wrap" style={{ margin: '8px 0', maxHeight: 220 }}>
+                              <img src={q.image_url} alt={`Câu ${idx + 1}`} style={{ maxHeight: 200 }} />
+                            </div>
+                          )}
+
+                          {qType === 'short_answer' ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
+                              <div style={{ padding: '7px 10px', borderRadius: 7, background: isRight ? 'rgba(49,213,160,0.12)' : 'rgba(239,95,112,0.12)', color: isRight ? '#31d5a0' : '#ef5f70', fontWeight: 700 }}>
+                                Bạn điền: <strong>{d.answer_text || '(Bỏ trống)'}</strong>
+                              </div>
+                              {!isRight && (
+                                <div style={{ padding: '7px 10px', borderRadius: 7, background: 'rgba(49,213,160,0.12)', color: '#31d5a0', fontWeight: 700 }}>
+                                  ✓ Đáp án đúng: <strong>{q.correct_answer_text || '—'}</strong>
+                                </div>
+                              )}
+                            </div>
+                          ) : qType === 'true_false' ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                              {(() => {
+                                let tfMap: Record<string, boolean> = {}
+                                if (d.answer_text) {
+                                  try {
+                                    tfMap = JSON.parse(d.answer_text)
+                                  } catch {}
+                                }
+                                return [...(q.options || [])]
+                                  .sort((a: any, b: any) => String(a.option_key || '').localeCompare(String(b.option_key || '')))
+                                  .map((opt: any, sIdx: number) => {
+                                    const sKey = (opt.option_key || String.fromCharCode(97 + sIdx)).toLowerCase()
+                                    const rightVal = Boolean(opt.is_correct)
+                                    const chosenVal = tfMap[opt.id] ?? tfMap[String(opt.id)] ?? tfMap[sKey]
+                                    const stmtOk = chosenVal !== undefined && chosenVal === rightVal
+                                    return (
+                                      <div
+                                        key={opt.id || sIdx}
+                                        style={{
+                                          fontSize: 12,
+                                          padding: '7px 10px',
+                                          borderRadius: 7,
+                                          background: stmtOk ? 'rgba(49,213,160,0.1)' : 'rgba(239,95,112,0.1)',
+                                          border: `1px solid ${stmtOk ? 'rgba(49,213,160,0.28)' : 'rgba(239,95,112,0.28)'}`,
+                                          display: 'flex',
+                                          justifyContent: 'space-between',
+                                          gap: 8,
+                                          flexWrap: 'wrap'
+                                        }}
+                                      >
+                                        <span><strong style={{ color: '#c4b5fd' }}>{sKey})</strong> {cleanMathText(opt.content)}</span>
+                                        <span style={{ fontWeight: 700, color: stmtOk ? '#31d5a0' : '#ef5f70' }}>
+                                          {stmtOk ? '✓ ' : '✗ '}Bạn chọn: {chosenVal === true ? 'Đúng' : chosenVal === false ? 'Sai' : 'Bỏ trống'} · Đáp án: {rightVal ? 'Đúng' : 'Sai'}
+                                        </span>
+                                      </div>
+                                    )
+                                  })
+                              })()}
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                              {(q.options || []).map((o: any, oIdx: number) => {
+                                const isChosen = d.selected_option_id === o.id
+                                const isOptRight = Boolean(o.is_correct)
+                                return (
+                                  <div
+                                    key={o.id || oIdx}
+                                    style={{
+                                      fontSize: 12,
+                                      padding: '6px 10px',
+                                      borderRadius: 7,
+                                      background: isOptRight ? 'rgba(49,213,160,0.12)' : isChosen ? 'rgba(239,95,112,0.1)' : 'transparent',
+                                      color: isOptRight ? '#31d5a0' : isChosen ? '#ef5f70' : 'var(--muted)',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 8
+                                    }}
+                                  >
+                                    <strong>{o.option_key || String.fromCharCode(65 + oIdx)}.</strong>
+                                    <span>{cleanMathText(o.content)}</span>
+                                    {isOptRight && <span style={{ marginLeft: 'auto', fontWeight: 700, fontSize: 10 }}>[ĐÁP ÁN ĐÚNG]</span>}
+                                    {isChosen && !isOptRight && <span style={{ marginLeft: 'auto', fontWeight: 700, fontSize: 10 }}>[BẠN CHỌN]</span>}
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          )}
+
+                          {(q.explanation || q.explanation_image_url) && (
+                            <div style={{ marginTop: 8, padding: '8px 10px', background: 'rgba(139,124,246,0.08)', borderRadius: 7, borderLeft: '3px solid #8b7cf6', fontSize: 11.5 }}>
+                              {q.explanation && <div><strong style={{ color: '#fff' }}>Lời giải:</strong> {cleanMathText(q.explanation)}</div>}
+                              {q.explanation_image_url && (
+                                <img src={q.explanation_image_url} alt="Lời giải" style={{ maxHeight: 170, marginTop: 6 }} />
+                              )}
+                            </div>
+                          )}
+
+                          {/* AI 3-Mode Explanation */}
+                          <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                            <span style={{ fontSize: 10.5, color: '#a78bfa', fontWeight: 700 }}>✨ Giải thích AI:</span>
+                            {[
+                              { mode: 'short', label: 'Ngắn gọn' },
+                              { mode: 'detailed', label: 'Chi tiết' },
+                              { mode: 'step_by_step', label: 'Từng bước' }
+                            ].map((m) => (
+                              <button
+                                key={m.mode}
+                                type="button"
+                                disabled={aiExplanations[Number(q.id)]?.loading}
+                                onClick={() =>
+                                  handleExplainQuestionWithAI(
+                                    {
+                                      question_id: q.id,
+                                      question_type: qType,
+                                      content: q.content,
+                                      options: q.options || [],
+                                      correct_option_id: (q.options || []).find((o: any) => o.is_correct)?.id,
+                                      selected_option_id: d.selected_option_id,
+                                      answer_text: d.answer_text,
+                                      correct_answer_text: q.correct_answer_text,
+                                      explanation: q.explanation
+                                    },
+                                    m.mode as any
+                                  )
+                                }
+                                style={{
+                                  padding: '3px 9px',
+                                  borderRadius: 6,
+                                  border: '1px solid rgba(139,124,246,0.35)',
+                                  background:
+                                    aiExplanations[Number(q.id)]?.mode === m.mode
+                                      ? 'rgba(139,124,246,0.28)'
+                                      : 'rgba(139,124,246,0.08)',
+                                  color: '#d6d1ff',
+                                  fontSize: 10.5,
+                                  fontWeight: 600,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {aiExplanations[Number(q.id)] && (
+                            <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 7, background: 'rgba(49,213,160,0.08)', border: '1px solid rgba(49,213,160,0.28)', fontSize: 11.5, color: '#e2e8f0', whiteSpace: 'pre-line', lineHeight: 1.5 }}>
+                              {aiExplanations[Number(q.id)].loading
+                                ? '✨ AI đang soạn lời giải cho bạn...'
+                                : aiExplanations[Number(q.id)].text}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>
         </section>
       )}
 
@@ -2794,9 +3367,43 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <strong style={{ fontSize: 12, color: '#fff' }}>CÂU {rIdx + 1}</strong>
-                      <span style={{ fontSize: 10, fontWeight: 700, color: res.is_correct ? '#31d5a0' : '#ef5f70' }}>
-                        {res.is_correct ? `✓ ĐÚNG (+${res.points_earned}đ)` : '✗ CHƯA CHÍNH XÁC'}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <strong style={{ fontSize: 12, color: '#fff' }}>CÂU {rIdx + 1}</strong>
+                        <span style={{ fontSize: 10, color: '#a78bfa', fontWeight: 600 }}>
+                          {res.question_type === 'true_false'
+                            ? '· Đúng/Sai 4 ý'
+                            : res.question_type === 'short_answer'
+                            ? '· Trả lời ngắn'
+                            : '· Trắc nghiệm'}
+                        </span>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          color: res.is_correct
+                            ? '#31d5a0'
+                            : Number(res.points_earned) > 0
+                            ? '#f5ad52'
+                            : '#ef5f70'
+                        }}
+                      >
+                        {(() => {
+                          if (res.question_type === 'true_false' && Array.isArray(res.tf_breakdown)) {
+                            const rightCnt = res.tf_breakdown.filter((s: any) =>
+                              s.is_stmt_correct !== undefined ? Boolean(s.is_stmt_correct) : Boolean(s.is_correct)
+                            ).length
+                            const totalCnt = res.tf_breakdown.length || 4
+                            if (res.is_correct) return `✓ ĐÚNG ${rightCnt}/${totalCnt} Ý (+${res.points_earned}đ)`
+                            if (Number(res.points_earned) > 0) return `◑ ĐÚNG ${rightCnt}/${totalCnt} Ý (+${res.points_earned}đ)`
+                            return `✗ ĐÚNG ${rightCnt}/${totalCnt} Ý (0đ)`
+                          }
+                          return res.is_correct
+                            ? `✓ ĐÚNG (+${res.points_earned}đ)`
+                            : Number(res.points_earned) > 0
+                            ? `◑ ĐÚNG MỘT PHẦN (+${res.points_earned}đ)`
+                            : '✗ CHƯA CHÍNH XÁC'
+                        })()}
                       </span>
                     </div>
 
@@ -2809,33 +3416,106 @@ export default function StudentWorkspace({ onBack }: { onBack: () => void }) {
                       </div>
                     )}
 
-                    {/* Options summary */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: '8px 0' }}>
-                      {(res.options || []).map((o: any) => {
-                        const isChosen = res.selected_option_id === o.id
-                        const isRight = res.correct_option_id === o.id
-                        return (
+                    {/* Answer breakdown by type */}
+                    {res.question_type === 'short_answer' ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, margin: '8px 0', fontSize: 11.5 }}>
+                        <div
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: 7,
+                            background: res.is_correct ? 'rgba(49,213,160,0.12)' : 'rgba(239,95,112,0.12)',
+                            color: res.is_correct ? '#31d5a0' : '#ef5f70',
+                            fontWeight: 700
+                          }}
+                        >
+                          Câu trả lời của bạn: <strong>{res.answer_text || '(Bỏ trống)'}</strong>
+                        </div>
+                        {!res.is_correct && (
                           <div
-                            key={o.id}
                             style={{
-                              fontSize: 11,
-                              padding: '5px 8px',
-                              borderRadius: 6,
-                              background: isRight ? 'rgba(49,213,160,0.12)' : isChosen ? 'rgba(239,95,112,0.1)' : 'transparent',
-                              color: isRight ? '#31d5a0' : isChosen ? '#ef5f70' : 'var(--muted)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 6
+                              padding: '6px 10px',
+                              borderRadius: 7,
+                              background: 'rgba(49,213,160,0.12)',
+                              color: '#31d5a0',
+                              fontWeight: 700
                             }}
                           >
-                            <strong>{o.option_key}.</strong>
-                            <span>{cleanMathText(o.content)}</span>
-                            {isRight && <span style={{ marginLeft: 'auto', fontWeight: 700, fontSize: 9 }}>[ĐÁP ÁN ĐÚNG]</span>}
-                            {isChosen && !isRight && <span style={{ marginLeft: 'auto', fontWeight: 700, fontSize: 9 }}>[BẠN CHỌN]</span>}
+                            Đáp án đúng: <strong>{res.correct_answer_text || '—'}</strong>
                           </div>
-                        )
-                      })}
-                    </div>
+                        )}
+                      </div>
+                    ) : res.question_type === 'true_false' ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, margin: '8px 0' }}>
+                        {(res.tf_breakdown || res.options || []).map((st: any, sIdx: number) => {
+                          const sKey = (st.option_key || String.fromCharCode(97 + sIdx)).toLowerCase()
+                          const rightVal =
+                            st.expected !== undefined
+                              ? Boolean(st.expected)
+                              : st.correct_choice !== undefined
+                              ? Boolean(st.correct_choice)
+                              : Boolean(st.is_correct)
+                          const chosenVal =
+                            st.selected !== undefined
+                              ? st.selected
+                              : st.student_choice !== undefined
+                              ? st.student_choice
+                              : tfAnswers[Number(res.question_id)]?.[st.option_id || st.id]
+                          const stmtOk =
+                            st.is_stmt_correct !== undefined
+                              ? Boolean(st.is_stmt_correct)
+                              : chosenVal !== null && chosenVal !== undefined && Boolean(chosenVal) === rightVal
+                          return (
+                            <div
+                              key={st.option_id || st.id || sIdx}
+                              style={{
+                                fontSize: 11,
+                                padding: '6px 9px',
+                                borderRadius: 6,
+                                background: stmtOk ? 'rgba(49,213,160,0.1)' : 'rgba(239,95,112,0.1)',
+                                border: `1px solid ${stmtOk ? 'rgba(49,213,160,0.28)' : 'rgba(239,95,112,0.28)'}`,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                flexWrap: 'wrap'
+                              }}
+                            >
+                              <strong style={{ color: '#c4b5fd' }}>{sKey})</strong>
+                              <span style={{ flex: 1, color: '#e2e8f0' }}>{cleanMathText(st.content)}</span>
+                              <span style={{ fontWeight: 700, color: stmtOk ? '#31d5a0' : '#ef5f70', fontSize: 10 }}>
+                                {stmtOk ? '✓ ' : '✗ '}Bạn chọn: {chosenVal === true ? 'Đúng' : chosenVal === false ? 'Sai' : 'Bỏ trống'} · Đáp án: {rightVal ? 'Đúng' : 'Sai'}
+                              </span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: '8px 0' }}>
+                        {(res.options || []).map((o: any) => {
+                          const isChosen = res.selected_option_id === o.id
+                          const isRight = res.correct_option_id === o.id
+                          return (
+                            <div
+                              key={o.id}
+                              style={{
+                                fontSize: 11,
+                                padding: '5px 8px',
+                                borderRadius: 6,
+                                background: isRight ? 'rgba(49,213,160,0.12)' : isChosen ? 'rgba(239,95,112,0.1)' : 'transparent',
+                                color: isRight ? '#31d5a0' : isChosen ? '#ef5f70' : 'var(--muted)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6
+                              }}
+                            >
+                              <strong>{o.option_key}.</strong>
+                              <span>{cleanMathText(o.content)}</span>
+                              {isRight && <span style={{ marginLeft: 'auto', fontWeight: 700, fontSize: 9 }}>[ĐÁP ÁN ĐÚNG]</span>}
+                              {isChosen && !isRight && <span style={{ marginLeft: 'auto', fontWeight: 700, fontSize: 9 }}>[BẠN CHỌN]</span>}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
 
                     {/* Explanation text & image */}
                     {(res.explanation || res.explanation_image_url) && (

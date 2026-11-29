@@ -49,11 +49,15 @@ interface QuestionOptionItem {
   isCorrect: boolean
 }
 
+type QuestionKind = 'single_choice' | 'true_false' | 'short_answer'
+
 interface QuestionItem {
   id: number
   subject: string
   topic?: string | null
   difficulty?: 'nhan_biet' | 'thong_hieu' | 'van_dung' | 'van_dung_cao'
+  questionType: QuestionKind
+  correctAnswerText?: string
   content: string
   imageUrl?: string | null
   points: number
@@ -61,6 +65,30 @@ interface QuestionItem {
   options: QuestionOptionItem[]
   explanation: string
   explanationImageUrl?: string | null
+}
+
+const QUESTION_TYPE_META: Record<QuestionKind, { label: string; shortLabel: string; color: string; bg: string; border: string }> = {
+  single_choice: {
+    label: 'Trắc nghiệm 4 đáp án (A-B-C-D)',
+    shortLabel: 'Trắc nghiệm 4 đáp án',
+    color: '#38bdf8',
+    bg: 'rgba(56,189,248,0.12)',
+    border: 'rgba(56,189,248,0.32)'
+  },
+  true_false: {
+    label: 'Đúng / Sai (4 ý a, b, c, d)',
+    shortLabel: 'Đúng / Sai (4 ý)',
+    color: '#31d5a0',
+    bg: 'rgba(49,213,160,0.12)',
+    border: 'rgba(49,213,160,0.35)'
+  },
+  short_answer: {
+    label: 'Trắc nghiệm Trả lời ngắn',
+    shortLabel: 'Trả lời ngắn',
+    color: '#f5ad52',
+    bg: 'rgba(245,173,82,0.14)',
+    border: 'rgba(245,173,82,0.36)'
+  }
 }
 
 const DIFFICULTY_META: Record<string, { label: string; color: string; bg: string }> = {
@@ -86,6 +114,7 @@ export default function QuestionBankModule({
   const [selectedSubject, setSelectedSubject] = useState('all')
   const [selectedTopic, setSelectedTopic] = useState('all')
   const [selectedDifficulty, setSelectedDifficulty] = useState('all')
+  const [selectedQuestionType, setSelectedQuestionType] = useState<'all' | QuestionKind>('all')
   const [showAddForm, setShowAddForm] = useState(false)
 
   // Subjects / Topics State
@@ -131,23 +160,31 @@ export default function QuestionBankModule({
     try {
       const res = await api.questions.getAll()
       if (res.data && Array.isArray(res.data)) {
-        const mapped: QuestionItem[] = res.data.map((q: any) => ({
-          id: q.id,
-          subject: q.subject?.name || (q.subject_id === 1 ? 'Toán học 10' : q.subject_id === 2 ? 'Vật Lý 10' : 'Tổng hợp'),
-          topic: q.topic || null,
-          difficulty: q.difficulty || 'thong_hieu',
-          content: q.content,
-          imageUrl: q.image_url,
-          points: Number(q.points) || 2.0,
-          type: q.question_type === 'single_choice' ? 'Trắc nghiệm đơn' : 'Trắc nghiệm',
-          options: (q.options || []).map((opt: any) => ({
-            key: opt.option_key,
-            content: opt.content,
-            isCorrect: Boolean(opt.is_correct)
-          })),
-          explanation: q.explanation || '',
-          explanationImageUrl: q.explanation_image_url || null
-        }))
+        const mapped: QuestionItem[] = res.data.map((q: any) => {
+          const qKind: QuestionKind =
+            q.question_type === 'true_false' || q.question_type === 'short_answer'
+              ? q.question_type
+              : 'single_choice'
+          return {
+            id: q.id,
+            subject: q.subject?.name || (q.subject_id === 1 ? 'Toán học 10' : q.subject_id === 2 ? 'Vật Lý 10' : 'Tổng hợp'),
+            topic: q.topic || null,
+            difficulty: q.difficulty || 'thong_hieu',
+            questionType: qKind,
+            correctAnswerText: q.correct_answer_text || '',
+            content: q.content,
+            imageUrl: q.image_url,
+            points: Number(q.points) || 2.0,
+            type: QUESTION_TYPE_META[qKind].shortLabel,
+            options: (q.options || []).map((opt: any) => ({
+              key: opt.option_key,
+              content: opt.content,
+              isCorrect: Boolean(opt.is_correct)
+            })),
+            explanation: q.explanation || '',
+            explanationImageUrl: q.explanation_image_url || null
+          }
+        })
         setQuestions(mapped)
       }
     } catch (err: any) {
@@ -238,12 +275,20 @@ export default function QuestionBankModule({
   const qFileInputRef = useRef<HTMLInputElement>(null)
   const expFileInputRef = useRef<HTMLInputElement>(null)
 
+  const [newQuestionType, setNewQuestionType] = useState<QuestionKind>('single_choice')
   const [newOptions, setNewOptions] = useState<QuestionOptionItem[]>([
     { key: 'A', content: '', isCorrect: true },
     { key: 'B', content: '', isCorrect: false },
     { key: 'C', content: '', isCorrect: false },
     { key: 'D', content: '', isCorrect: false },
   ])
+  const [newTfOptions, setNewTfOptions] = useState<QuestionOptionItem[]>([
+    { key: 'a', content: '', isCorrect: true },
+    { key: 'b', content: '', isCorrect: false },
+    { key: 'c', content: '', isCorrect: true },
+    { key: 'd', content: '', isCorrect: false },
+  ])
+  const [newCorrectAnswerText, setNewCorrectAnswerText] = useState('')
 
   // Start Editing Question Handler
   const handleStartEditQuestion = (q: QuestionItem) => {
@@ -251,20 +296,42 @@ export default function QuestionBankModule({
     setNewSubject(q.subject)
     setNewTopic(q.topic || '')
     setNewDifficulty(q.difficulty || 'thong_hieu')
+    setNewQuestionType(q.questionType || 'single_choice')
     setNewContent(q.content)
     setNewImageUrl(q.imageUrl || '')
     setNewExplanation(q.explanation || '')
     setNewExplanationImageUrl(q.explanationImageUrl || '')
-    setNewOptions(
-      q.options && q.options.length > 0
-        ? q.options.map((opt) => ({ key: opt.key, content: opt.content, isCorrect: opt.isCorrect }))
-        : [
-            { key: 'A', content: '', isCorrect: true },
-            { key: 'B', content: '', isCorrect: false },
-            { key: 'C', content: '', isCorrect: false },
-            { key: 'D', content: '', isCorrect: false },
-          ]
-    )
+    setNewCorrectAnswerText(q.correctAnswerText || '')
+
+    if (q.questionType === 'true_false') {
+      const tfKeys = ['a', 'b', 'c', 'd']
+      setNewTfOptions(
+        tfKeys.map((k, idx) => {
+          const found = q.options.find((o) => o.key.toLowerCase() === k) || q.options[idx]
+          return {
+            key: k,
+            content: found?.content || '',
+            isCorrect: found ? Boolean(found.isCorrect) : idx % 2 === 0
+          }
+        })
+      )
+    } else if (q.questionType === 'single_choice') {
+      setNewOptions(
+        q.options && q.options.length > 0
+          ? q.options.map((opt, idx) => ({
+              key: ['A', 'B', 'C', 'D'][idx] || opt.key,
+              content: opt.content,
+              isCorrect: opt.isCorrect
+            }))
+          : [
+              { key: 'A', content: '', isCorrect: true },
+              { key: 'B', content: '', isCorrect: false },
+              { key: 'C', content: '', isCorrect: false },
+              { key: 'D', content: '', isCorrect: false },
+            ]
+      )
+    }
+
     setEditMode('single')
     setShowAddForm(true)
     window.scrollTo({ top: 180, behavior: 'smooth' })
@@ -272,30 +339,42 @@ export default function QuestionBankModule({
 
   const handleCancelEdit = () => {
     setEditingQuestionId(null)
+    setNewQuestionType('single_choice')
     setNewContent('')
     setNewImageUrl('')
     setNewExplanation('')
     setNewExplanationImageUrl('')
+    setNewCorrectAnswerText('')
     setNewOptions([
       { key: 'A', content: '', isCorrect: true },
       { key: 'B', content: '', isCorrect: false },
       { key: 'C', content: '', isCorrect: false },
       { key: 'D', content: '', isCorrect: false },
     ])
+    setNewTfOptions([
+      { key: 'a', content: '', isCorrect: true },
+      { key: 'b', content: '', isCorrect: false },
+      { key: 'c', content: '', isCorrect: true },
+      { key: 'd', content: '', isCorrect: false },
+    ])
   }
 
   // Batch Mode State (Soạn nhiều câu 1 lúc)
   interface BatchQuestionItem {
     id: string
+    questionType: QuestionKind
     content: string
     imageUrl: string
     options: QuestionOptionItem[]
+    tfOptions: QuestionOptionItem[]
+    correctAnswerText: string
     explanation: string
     explanationImageUrl: string
   }
 
   const createBlankBatchQuestion = (): BatchQuestionItem => ({
     id: Math.random().toString(36).substring(2, 9),
+    questionType: 'single_choice',
     content: '',
     imageUrl: '',
     options: [
@@ -304,6 +383,13 @@ export default function QuestionBankModule({
       { key: 'C', content: '', isCorrect: false },
       { key: 'D', content: '', isCorrect: false },
     ],
+    tfOptions: [
+      { key: 'a', content: '', isCorrect: true },
+      { key: 'b', content: '', isCorrect: false },
+      { key: 'c', content: '', isCorrect: true },
+      { key: 'd', content: '', isCorrect: false },
+    ],
+    correctAnswerText: '',
     explanation: '',
     explanationImageUrl: ''
   })
@@ -317,8 +403,8 @@ export default function QuestionBankModule({
   const [showSmartPaste, setShowSmartPaste] = useState(false)
   const [smartPasteText, setSmartPasteText] = useState('')
   const [activeFieldTarget, setActiveFieldTarget] = useState<
-    | { scope: 'single'; field: 'content' | 'explanation' | 'A' | 'B' | 'C' | 'D' }
-    | { scope: 'batch'; batchId: string; field: 'content' | 'explanation' | 'A' | 'B' | 'C' | 'D' }
+    | { scope: 'single'; field: 'content' | 'explanation' | 'short_answer' | 'A' | 'B' | 'C' | 'D' | 'a' | 'b' | 'c' | 'd' }
+    | { scope: 'batch'; batchId: string; field: 'content' | 'explanation' | 'short_answer' | 'A' | 'B' | 'C' | 'D' | 'a' | 'b' | 'c' | 'd' }
   >({ scope: 'single', field: 'content' })
 
   const applyImportedQuestions = (parsedList: ParsedAIQuestion[]) => {
@@ -342,6 +428,7 @@ export default function QuestionBankModule({
       setBatchQuestions(
         parsedList.map((item) => ({
           id: Math.random().toString(36).substring(2, 9),
+          questionType: 'single_choice' as QuestionKind,
           content: formatQuestionAuthoringText(item.content),
           imageUrl: '',
           options: item.options.map((o) => ({
@@ -349,6 +436,13 @@ export default function QuestionBankModule({
             content: formatQuestionAuthoringText(o.content),
             isCorrect: o.isCorrect,
           })),
+          tfOptions: [
+            { key: 'a', content: '', isCorrect: true },
+            { key: 'b', content: '', isCorrect: false },
+            { key: 'c', content: '', isCorrect: true },
+            { key: 'd', content: '', isCorrect: false },
+          ],
+          correctAnswerText: '',
           explanation: formatQuestionAuthoringText(item.explanation || ''),
           explanationImageUrl: '',
         }))
@@ -394,6 +488,12 @@ export default function QuestionBankModule({
         setNewContent((prev) => prev + symbol)
       } else if (target === 'explanation') {
         setNewExplanation((prev) => prev + symbol)
+      } else if (target === 'short_answer') {
+        setNewCorrectAnswerText((prev) => prev + symbol)
+      } else if (['a', 'b', 'c', 'd'].includes(target)) {
+        setNewTfOptions((prev) =>
+          prev.map((o) => (o.key === target ? { ...o, content: o.content + symbol } : o))
+        )
       } else {
         setNewOptions((prev) =>
           prev.map((o) => (o.key === target ? { ...o, content: o.content + symbol } : o))
@@ -411,6 +511,15 @@ export default function QuestionBankModule({
           if (q.id !== targetBatchId) return q
           if (targetField === 'content') return { ...q, content: q.content + symbol }
           if (targetField === 'explanation') return { ...q, explanation: q.explanation + symbol }
+          if (targetField === 'short_answer') return { ...q, correctAnswerText: q.correctAnswerText + symbol }
+          if (['a', 'b', 'c', 'd'].includes(targetField)) {
+            return {
+              ...q,
+              tfOptions: q.tfOptions.map((o) =>
+                o.key === targetField ? { ...o, content: o.content + symbol } : o
+              )
+            }
+          }
           return {
             ...q,
             options: q.options.map((o) =>
@@ -430,6 +539,9 @@ export default function QuestionBankModule({
       setNewOptions((prev) =>
         prev.map((o) => ({ ...o, content: formatQuestionAuthoringText(o.content) }))
       )
+      setNewTfOptions((prev) =>
+        prev.map((o) => ({ ...o, content: formatQuestionAuthoringText(o.content) }))
+      )
     } else {
       setBatchQuestions((prev) =>
         prev.map((q) => ({
@@ -437,6 +549,10 @@ export default function QuestionBankModule({
           content: formatQuestionAuthoringText(q.content),
           explanation: formatQuestionAuthoringText(q.explanation),
           options: q.options.map((o) => ({
+            ...o,
+            content: formatQuestionAuthoringText(o.content),
+          })),
+          tfOptions: q.tfOptions.map((o) => ({
             ...o,
             content: formatQuestionAuthoringText(o.content),
           })),
@@ -547,25 +663,50 @@ export default function QuestionBankModule({
       alert('Vui lòng nhập nội dung câu hỏi!')
       return
     }
+    if (newQuestionType === 'short_answer' && !newCorrectAnswerText.trim()) {
+      alert('Vui lòng nhập đáp án đúng cho câu hỏi Trả lời ngắn!')
+      return
+    }
+    if (newQuestionType === 'true_false' && newTfOptions.some((o) => !o.content.trim())) {
+      alert('Vui lòng nhập đầy đủ nội dung cả 4 mệnh đề a), b), c), d) cho câu hỏi Đúng / Sai!')
+      return
+    }
+    if (newQuestionType === 'single_choice' && newOptions.some((o) => !o.content.trim())) {
+      alert('Vui lòng nhập đầy đủ nội dung 4 phương án A, B, C, D!')
+      return
+    }
 
     setIsSavingQuestion(true)
     try {
       const matchedSub = subjects.find((s) => s.name === newSubject)
+      const optionsPayload =
+        newQuestionType === 'short_answer'
+          ? []
+          : newQuestionType === 'true_false'
+          ? newTfOptions.map((opt) => ({
+              key: opt.key,
+              content: formatQuestionAuthoringText(opt.content.trim()),
+              isCorrect: opt.isCorrect
+            }))
+          : newOptions.map((opt) => ({
+              key: opt.key,
+              content: formatQuestionAuthoringText(opt.content.trim()),
+              isCorrect: opt.isCorrect
+            }))
+
       const payload = {
         content: formatQuestionAuthoringText(newContent.trim()),
+        question_type: newQuestionType,
+        correct_answer_text: newQuestionType === 'short_answer' ? newCorrectAnswerText.trim() : null,
         subject_id: matchedSub?.id || null,
         subject_name: newSubject,
         topic: newTopic.trim() || `Chuyên đề ${newSubject}`,
         difficulty: newDifficulty,
-        points: 2.0,
+        points: newQuestionType === 'true_false' ? 4.0 : 2.0,
         image_url: newImageUrl.trim() || null,
         explanation: newExplanation.trim() ? formatQuestionAuthoringText(newExplanation.trim()) : null,
         explanation_image_url: newExplanationImageUrl.trim() || null,
-        options: newOptions.map((opt) => ({
-          key: opt.key,
-          content: formatQuestionAuthoringText(opt.content.trim()),
-          isCorrect: opt.isCorrect
-        }))
+        options: optionsPayload
       }
 
       let res
@@ -583,11 +724,18 @@ export default function QuestionBankModule({
         setNewImageUrl('')
         setNewExplanation('')
         setNewExplanationImageUrl('')
+        setNewCorrectAnswerText('')
         setNewOptions([
           { key: 'A', content: '', isCorrect: true },
           { key: 'B', content: '', isCorrect: false },
           { key: 'C', content: '', isCorrect: false },
           { key: 'D', content: '', isCorrect: false },
+        ])
+        setNewTfOptions([
+          { key: 'a', content: '', isCorrect: true },
+          { key: 'b', content: '', isCorrect: false },
+          { key: 'c', content: '', isCorrect: true },
+          { key: 'd', content: '', isCorrect: false },
         ])
 
         if (closeAfterSave || isEditing) {
@@ -618,19 +766,34 @@ export default function QuestionBankModule({
       const matchedSub = subjects.find((s) => s.name === newSubject)
       
       for (const q of validQuestions) {
+        const opts =
+          q.questionType === 'short_answer'
+            ? []
+            : q.questionType === 'true_false'
+            ? q.tfOptions.map((opt) => ({
+                key: opt.key,
+                content: formatQuestionAuthoringText(opt.content.trim()),
+                isCorrect: opt.isCorrect
+              }))
+            : q.options.map((opt) => ({
+                key: opt.key,
+                content: formatQuestionAuthoringText(opt.content.trim()),
+                isCorrect: opt.isCorrect
+              }))
+
         await api.questions.create({
           content: formatQuestionAuthoringText(q.content.trim()),
+          question_type: q.questionType,
+          correct_answer_text: q.questionType === 'short_answer' ? q.correctAnswerText.trim() : null,
           subject_id: matchedSub?.id || null,
           subject_name: newSubject,
-          points: 2.0,
+          topic: newTopic.trim() || `Chuyên đề ${newSubject}`,
+          difficulty: newDifficulty,
+          points: q.questionType === 'true_false' ? 4.0 : 2.0,
           image_url: q.imageUrl.trim() || null,
           explanation: q.explanation.trim() ? formatQuestionAuthoringText(q.explanation.trim()) : null,
           explanation_image_url: q.explanationImageUrl.trim() || null,
-          options: q.options.map((opt) => ({
-            key: opt.key,
-            content: formatQuestionAuthoringText(opt.content.trim()),
-            isCorrect: opt.isCorrect
-          }))
+          options: opts
         })
       }
 
@@ -668,11 +831,13 @@ export default function QuestionBankModule({
   const filteredQuestions = questions.filter((q) => {
     const matchesSearch =
       q.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (q.topic || '').toLowerCase().includes(searchQuery.toLowerCase())
+      (q.topic || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (q.correctAnswerText || '').toLowerCase().includes(searchQuery.toLowerCase())
     const matchesSubject = selectedSubject === 'all' || q.subject.includes(selectedSubject)
     const matchesTopic = selectedTopic === 'all' || (q.topic || '') === selectedTopic
     const matchesDiff = selectedDifficulty === 'all' || (q.difficulty || 'thong_hieu') === selectedDifficulty
-    return matchesSearch && matchesSubject && matchesTopic && matchesDiff
+    const matchesType = selectedQuestionType === 'all' || q.questionType === selectedQuestionType
+    return matchesSearch && matchesSubject && matchesTopic && matchesDiff && matchesType
   })
 
   return (
@@ -1098,14 +1263,82 @@ export default function QuestionBankModule({
               {/* SINGLE QUESTION MODE */}
               {editMode === 'single' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                  {/* 3 QUESTION TYPES SELECTOR (CHUẨN BỘ GD&ĐT 2025) */}
                   <div>
-                    <label style={{ display: 'block', fontSize: 11, marginBottom: 6, color: 'var(--muted)' }}>Nội dung câu hỏi:</label>
+                    <label style={{ display: 'block', fontSize: 11, fontWeight: 700, marginBottom: 8, color: 'var(--muted)' }}>
+                      LOẠI CÂU HỎI (CHUẨN ĐỀ THI MỚI BỘ GD&ĐT 2025):
+                    </label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+                      {[
+                        {
+                          key: 'single_choice' as QuestionKind,
+                          title: 'Trắc nghiệm 4 đáp án (A-B-C-D)',
+                          desc: 'Chọn 1 phương án đúng duy nhất',
+                          accent: '#38bdf8'
+                        },
+                        {
+                          key: 'true_false' as QuestionKind,
+                          title: 'Đúng / Sai (4 ý a, b, c, d)',
+                          desc: 'Thang điểm lũy tiến: 10% · 25% · 50% · 100%',
+                          accent: '#31d5a0'
+                        },
+                        {
+                          key: 'short_answer' as QuestionKind,
+                          title: 'Trắc nghiệm Trả lời ngắn',
+                          desc: 'Học sinh tự điền con số hoặc từ khóa ngắn',
+                          accent: '#f5ad52'
+                        }
+                      ].map((t) => {
+                        const active = newQuestionType === t.key
+                        return (
+                          <button
+                            key={t.key}
+                            type="button"
+                            onClick={() => setNewQuestionType(t.key)}
+                            style={{
+                              textAlign: 'left',
+                              padding: '11px 14px',
+                              borderRadius: 11,
+                              border: `1.5px solid ${active ? t.accent : 'var(--line)'}`,
+                              background: active ? `${t.accent}18` : 'rgba(255,255,255,0.03)',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 3,
+                              transition: 'all 0.18s ease'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                              <span style={{ fontSize: 12.5, fontWeight: 700, color: active ? t.accent : 'var(--text)' }}>
+                                {t.title}
+                              </span>
+                              {active && <CheckCircle2 size={15} color={t.accent} />}
+                            </div>
+                            <span style={{ fontSize: 11, color: 'var(--muted)' }}>{t.desc}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, marginBottom: 6, color: 'var(--muted)' }}>
+                      {newQuestionType === 'true_false'
+                        ? 'Nội dung dẫn nhập câu hỏi (Đề bài chung cho 4 mệnh đề a, b, c, d):'
+                        : 'Nội dung câu hỏi:'}
+                    </label>
                     <textarea
                       rows={3}
                       value={newContent}
                       onFocus={() => setActiveFieldTarget({ scope: 'single', field: 'content' })}
                       onChange={(e) => setNewContent(e.target.value)}
-                      placeholder="Nhập nội dung câu hỏi (ví dụ: Phương trình x² - 5x + 6 = 0 có tập nghiệm là:)..."
+                      placeholder={
+                        newQuestionType === 'true_false'
+                          ? 'Ví dụ: Cho hàm số y = x² - 4x + 3 có đồ thị (P). Xét tính đúng sai của các mệnh đề sau:'
+                          : newQuestionType === 'short_answer'
+                          ? 'Ví dụ: Tính giá trị nhỏ nhất của hàm số y = x² - 4x + 7 trên ℝ...'
+                          : 'Nhập nội dung câu hỏi (ví dụ: Phương trình x² - 5x + 6 = 0 có tập nghiệm là:)...'
+                      }
                       required
                       style={{ width: '100%', padding: '10px 14px', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--line)', borderRadius: 9, color: '#fff', outline: 'none', resize: 'vertical' }}
                     />
@@ -1162,60 +1395,200 @@ export default function QuestionBankModule({
                     )}
                   </div>
 
-                  {/* 4 Options Builder */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: 11, marginBottom: 8, color: 'var(--muted)' }}>
-                      Các phương án trả lời (Bấm nút tròn để chọn DUY NHẤT đáp án đúng):
-                    </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                      {newOptions.map((opt) => (
-                        <div
-                          key={opt.key}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 10,
-                            padding: '8px 12px',
-                            borderRadius: 9,
-                            background: opt.isCorrect ? 'rgba(49,213,160,0.1)' : 'rgba(255,255,255,0.03)',
-                            border: `1px solid ${opt.isCorrect ? '#31d5a0' : 'var(--line)'}`
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleSetCorrectOption(opt.key)}
+                  {/* ANSWER BUILDER BY QUESTION TYPE */}
+                  {newQuestionType === 'single_choice' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: 11, marginBottom: 8, color: 'var(--muted)' }}>
+                        Các phương án trả lời (Bấm nút tròn để chọn DUY NHẤT đáp án đúng):
+                      </label>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                        {newOptions.map((opt) => (
+                          <div
+                            key={opt.key}
                             style={{
-                              width: 26,
-                              height: 26,
-                              borderRadius: '50%',
-                              border: `2px solid ${opt.isCorrect ? '#31d5a0' : 'var(--muted)'}`,
-                              background: opt.isCorrect ? '#31d5a0' : 'transparent',
-                              color: opt.isCorrect ? '#000' : 'var(--muted)',
-                              fontWeight: 800,
-                              display: 'grid',
-                              placeItems: 'center',
-                              cursor: 'pointer',
-                              fontSize: 11
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 10,
+                              padding: '8px 12px',
+                              borderRadius: 9,
+                              background: opt.isCorrect ? 'rgba(49,213,160,0.1)' : 'rgba(255,255,255,0.03)',
+                              border: `1px solid ${opt.isCorrect ? '#31d5a0' : 'var(--line)'}`
                             }}
-                            title="Chọn làm đáp án đúng"
                           >
-                            {opt.key}
-                          </button>
-                          <input
-                            value={opt.content}
-                            onFocus={() => setActiveFieldTarget({ scope: 'single', field: opt.key as 'A' | 'B' | 'C' | 'D' })}
-                            onChange={(e) => handleOptionContentChange(opt.key, e.target.value)}
-                            placeholder={`Nội dung phương án ${opt.key}...`}
-                            required
-                            style={{ flex: 1, background: 'transparent', border: 0, outline: 'none', color: '#fff', fontSize: 13 }}
-                          />
-                          {opt.isCorrect && (
-                            <span style={{ fontSize: 10, color: '#31d5a0', fontWeight: 700 }}>ĐÚNG</span>
-                          )}
-                        </div>
-                      ))}
+                            <button
+                              type="button"
+                              onClick={() => handleSetCorrectOption(opt.key)}
+                              style={{
+                                width: 26,
+                                height: 26,
+                                borderRadius: '50%',
+                                border: `2px solid ${opt.isCorrect ? '#31d5a0' : 'var(--muted)'}`,
+                                background: opt.isCorrect ? '#31d5a0' : 'transparent',
+                                color: opt.isCorrect ? '#000' : 'var(--muted)',
+                                fontWeight: 800,
+                                display: 'grid',
+                                placeItems: 'center',
+                                cursor: 'pointer',
+                                fontSize: 11
+                              }}
+                              title="Chọn làm đáp án đúng"
+                            >
+                              {opt.key}
+                            </button>
+                            <input
+                              value={opt.content}
+                              onFocus={() => setActiveFieldTarget({ scope: 'single', field: opt.key as 'A' | 'B' | 'C' | 'D' })}
+                              onChange={(e) => handleOptionContentChange(opt.key, e.target.value)}
+                              placeholder={`Nội dung phương án ${opt.key}...`}
+                              required
+                              style={{ flex: 1, background: 'transparent', border: 0, outline: 'none', color: '#fff', fontSize: 13 }}
+                            />
+                            {opt.isCorrect && (
+                              <span style={{ fontSize: 10, color: '#31d5a0', fontWeight: 700 }}>ĐÚNG</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
+
+                  {newQuestionType === 'true_false' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                        <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', margin: 0 }}>
+                          4 MỆNH ĐỀ a), b), c), d) — CHỌN ĐÁP ÁN ĐÚNG / SAI CHO TỪNG Ý:
+                        </label>
+                        <span style={{ fontSize: 11, color: '#31d5a0', fontWeight: 600 }}>
+                          Chuẩn Bộ GD&ĐT: 1 ý = 10% · 2 ý = 25% · 3 ý = 50% · 4 ý = 100% điểm câu
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                        {newTfOptions.map((stmt) => (
+                          <div
+                            key={stmt.key}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 10,
+                              padding: '9px 12px',
+                              borderRadius: 10,
+                              background: 'rgba(255,255,255,0.03)',
+                              border: `1px solid ${stmt.isCorrect ? 'rgba(49,213,160,0.45)' : 'rgba(239,95,112,0.4)'}`
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: 28,
+                                height: 28,
+                                borderRadius: 8,
+                                background: 'rgba(139,124,246,0.16)',
+                                color: '#c4b5fd',
+                                fontWeight: 800,
+                                fontSize: 12.5,
+                                display: 'grid',
+                                placeItems: 'center',
+                                flexShrink: 0
+                              }}
+                            >
+                              {stmt.key})
+                            </span>
+                            <input
+                              value={stmt.content}
+                              onFocus={() => setActiveFieldTarget({ scope: 'single', field: stmt.key as 'a' | 'b' | 'c' | 'd' })}
+                              onChange={(e) => {
+                                const val = e.target.value
+                                setNewTfOptions((prev) =>
+                                  prev.map((o) => (o.key === stmt.key ? { ...o, content: val } : o))
+                                )
+                              }}
+                              placeholder={`Nhập mệnh đề ý ${stmt.key})...`}
+                              style={{ flex: 1, background: 'transparent', border: 0, outline: 'none', color: '#fff', fontSize: 13 }}
+                            />
+                            <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setNewTfOptions((prev) =>
+                                    prev.map((o) => (o.key === stmt.key ? { ...o, isCorrect: true } : o))
+                                  )
+                                }
+                                style={{
+                                  padding: '5px 11px',
+                                  borderRadius: 7,
+                                  border: `1px solid ${stmt.isCorrect ? '#31d5a0' : 'var(--line)'}`,
+                                  background: stmt.isCorrect ? '#31d5a0' : 'transparent',
+                                  color: stmt.isCorrect ? '#04130e' : 'var(--muted)',
+                                  fontWeight: 800,
+                                  fontSize: 11.5,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                ✓ Đúng
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setNewTfOptions((prev) =>
+                                    prev.map((o) => (o.key === stmt.key ? { ...o, isCorrect: false } : o))
+                                  )
+                                }
+                                style={{
+                                  padding: '5px 11px',
+                                  borderRadius: 7,
+                                  border: `1px solid ${!stmt.isCorrect ? '#ef5f70' : 'var(--line)'}`,
+                                  background: !stmt.isCorrect ? '#ef5f70' : 'transparent',
+                                  color: !stmt.isCorrect ? '#fff' : 'var(--muted)',
+                                  fontWeight: 800,
+                                  fontSize: 11.5,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                ✕ Sai
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {newQuestionType === 'short_answer' && (
+                    <div
+                      style={{
+                        padding: '14px 16px',
+                        borderRadius: 11,
+                        background: 'rgba(245,173,82,0.08)',
+                        border: '1px solid rgba(245,173,82,0.35)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8
+                      }}
+                    >
+                      <label style={{ fontSize: 11.5, fontWeight: 700, color: '#f5ad52', margin: 0 }}>
+                        ĐÁP ÁN TRẢ LỜI NGẮN ĐƯỢC CHẤP NHẬN (HỆ THỐNG TỰ ĐỘNG CHẤM):
+                      </label>
+                      <input
+                        value={newCorrectAnswerText}
+                        onFocus={() => setActiveFieldTarget({ scope: 'single', field: 'short_answer' })}
+                        onChange={(e) => setNewCorrectAnswerText(e.target.value)}
+                        placeholder="Ví dụ: 2.5 | 5/2  (nhiều cách ghi đáp án cách nhau bởi dấu | hoặc ;)"
+                        style={{
+                          width: '100%',
+                          padding: '10px 14px',
+                          background: 'rgba(255,255,255,0.05)',
+                          border: '1px solid var(--line)',
+                          borderRadius: 9,
+                          color: '#fff',
+                          fontSize: 14,
+                          fontWeight: 600,
+                          outline: 'none'
+                        }}
+                      />
+                      <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                        💡 Hệ thống tự động quy đổi dấu phẩy/chấm thập phân (<code>2,5</code> = <code>2.5</code>), phân số tương đương (<code>5/2</code> = <code>2.5</code>) và không phân biệt chữ hoa/thường.
+                      </span>
+                    </div>
+                  )}
 
                   {/* Explanation Text & Image */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1321,19 +1694,48 @@ export default function QuestionBankModule({
                         gap: 14
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                         <span style={{ fontSize: 13, fontWeight: 700, color: '#8b7cf6', display: 'flex', alignItems: 'center', gap: 6 }}>
                           CÂU HỎI THỨ {qIdx + 1}
                         </span>
-                        {batchQuestions.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setBatchQuestions((prev) => prev.filter((item) => item.id !== qItem.id))}
-                            style={{ background: 'none', border: 0, color: '#ff6b81', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}
-                          >
-                            <Trash2 size={14} /> Xóa câu này
-                          </button>
-                        )}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {(['single_choice', 'true_false', 'short_answer'] as QuestionKind[]).map((tk) => {
+                            const active = qItem.questionType === tk
+                            const meta = QUESTION_TYPE_META[tk]
+                            return (
+                              <button
+                                key={tk}
+                                type="button"
+                                onClick={() =>
+                                  setBatchQuestions((prev) =>
+                                    prev.map((it) => (it.id === qItem.id ? { ...it, questionType: tk } : it))
+                                  )
+                                }
+                                style={{
+                                  padding: '3px 9px',
+                                  borderRadius: 6,
+                                  border: `1px solid ${active ? meta.color : 'var(--line)'}`,
+                                  background: active ? meta.bg : 'transparent',
+                                  color: active ? meta.color : 'var(--muted)',
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {meta.shortLabel}
+                              </button>
+                            )
+                          })}
+                          {batchQuestions.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setBatchQuestions((prev) => prev.filter((item) => item.id !== qItem.id))}
+                              style={{ background: 'none', border: 0, color: '#ff6b81', cursor: 'pointer', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, marginLeft: 4 }}
+                            >
+                              <Trash2 size={14} /> Xóa câu này
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {/* Content */}
@@ -1409,70 +1811,188 @@ export default function QuestionBankModule({
                         )}
                       </div>
 
-                      {/* Options */}
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                        {qItem.options.map((opt) => (
-                          <div
-                            key={opt.key}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 8,
-                              padding: '6px 10px',
-                              borderRadius: 8,
-                              background: opt.isCorrect ? 'rgba(49,213,160,0.1)' : 'rgba(255,255,255,0.03)',
-                              border: `1px solid ${opt.isCorrect ? '#31d5a0' : 'var(--line)'}`
-                            }}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setBatchQuestions((prev) =>
-                                  prev.map((item) =>
-                                    item.id === qItem.id
-                                      ? {
-                                          ...item,
-                                          options: item.options.map((o) => ({ ...o, isCorrect: o.key === opt.key }))
-                                        }
-                                      : item
-                                  )
-                                )
-                              }}
+                      {/* Options / Statements / Short Answer */}
+                      {qItem.questionType === 'single_choice' && (
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                          {qItem.options.map((opt) => (
+                            <div
+                              key={opt.key}
                               style={{
-                                width: 22,
-                                height: 22,
-                                borderRadius: '50%',
-                                border: `2px solid ${opt.isCorrect ? '#31d5a0' : 'var(--muted)'}`,
-                                background: opt.isCorrect ? '#31d5a0' : 'transparent',
-                                color: opt.isCorrect ? '#000' : 'var(--muted)',
-                                fontWeight: 800,
-                                fontSize: 10,
-                                cursor: 'pointer'
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                padding: '6px 10px',
+                                borderRadius: 8,
+                                background: opt.isCorrect ? 'rgba(49,213,160,0.1)' : 'rgba(255,255,255,0.03)',
+                                border: `1px solid ${opt.isCorrect ? '#31d5a0' : 'var(--line)'}`
                               }}
                             >
-                              {opt.key}
-                            </button>
-                            <input
-                              value={opt.content}
-                              onChange={(e) => {
-                                const val = e.target.value
-                                setBatchQuestions((prev) =>
-                                  prev.map((item) =>
-                                    item.id === qItem.id
-                                      ? {
-                                          ...item,
-                                          options: item.options.map((o) => (o.key === opt.key ? { ...o, content: val } : o))
-                                        }
-                                      : item
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBatchQuestions((prev) =>
+                                    prev.map((item) =>
+                                      item.id === qItem.id
+                                        ? {
+                                            ...item,
+                                            options: item.options.map((o) => ({ ...o, isCorrect: o.key === opt.key }))
+                                          }
+                                        : item
+                                    )
                                   )
-                                )
+                                }}
+                                style={{
+                                  width: 22,
+                                  height: 22,
+                                  borderRadius: '50%',
+                                  border: `2px solid ${opt.isCorrect ? '#31d5a0' : 'var(--muted)'}`,
+                                  background: opt.isCorrect ? '#31d5a0' : 'transparent',
+                                  color: opt.isCorrect ? '#000' : 'var(--muted)',
+                                  fontWeight: 800,
+                                  fontSize: 10,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {opt.key}
+                              </button>
+                              <input
+                                value={opt.content}
+                                onFocus={() => setActiveFieldTarget({ scope: 'batch', batchId: qItem.id, field: opt.key as 'A' | 'B' | 'C' | 'D' })}
+                                onChange={(e) => {
+                                  const val = e.target.value
+                                  setBatchQuestions((prev) =>
+                                    prev.map((item) =>
+                                      item.id === qItem.id
+                                        ? {
+                                            ...item,
+                                            options: item.options.map((o) => (o.key === opt.key ? { ...o, content: val } : o))
+                                          }
+                                        : item
+                                    )
+                                  )
+                                }}
+                                placeholder={`Đáp án ${opt.key}...`}
+                                style={{ flex: 1, background: 'transparent', border: 0, outline: 'none', color: '#fff', fontSize: 12 }}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {qItem.questionType === 'true_false' && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {qItem.tfOptions.map((stmt) => (
+                            <div
+                              key={stmt.key}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                padding: '7px 10px',
+                                borderRadius: 8,
+                                background: 'rgba(255,255,255,0.03)',
+                                border: `1px solid ${stmt.isCorrect ? 'rgba(49,213,160,0.45)' : 'rgba(239,95,112,0.38)'}`
                               }}
-                              placeholder={`Đáp án ${opt.key}...`}
-                              style={{ flex: 1, background: 'transparent', border: 0, outline: 'none', color: '#fff', fontSize: 12 }}
-                            />
-                          </div>
-                        ))}
-                      </div>
+                            >
+                              <span style={{ fontWeight: 800, fontSize: 12, color: '#c4b5fd', minWidth: 22 }}>{stmt.key})</span>
+                              <input
+                                value={stmt.content}
+                                onFocus={() => setActiveFieldTarget({ scope: 'batch', batchId: qItem.id, field: stmt.key as 'a' | 'b' | 'c' | 'd' })}
+                                onChange={(e) => {
+                                  const val = e.target.value
+                                  setBatchQuestions((prev) =>
+                                    prev.map((it) =>
+                                      it.id === qItem.id
+                                        ? {
+                                            ...it,
+                                            tfOptions: it.tfOptions.map((o) => (o.key === stmt.key ? { ...o, content: val } : o))
+                                          }
+                                        : it
+                                    )
+                                  )
+                                }}
+                                placeholder={`Mệnh đề ý ${stmt.key})...`}
+                                style={{ flex: 1, background: 'transparent', border: 0, outline: 'none', color: '#fff', fontSize: 12 }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setBatchQuestions((prev) =>
+                                    prev.map((it) =>
+                                      it.id === qItem.id
+                                        ? { ...it, tfOptions: it.tfOptions.map((o) => (o.key === stmt.key ? { ...o, isCorrect: true } : o)) }
+                                        : it
+                                    )
+                                  )
+                                }
+                                style={{
+                                  padding: '3px 8px',
+                                  borderRadius: 6,
+                                  border: `1px solid ${stmt.isCorrect ? '#31d5a0' : 'var(--line)'}`,
+                                  background: stmt.isCorrect ? '#31d5a0' : 'transparent',
+                                  color: stmt.isCorrect ? '#04130e' : 'var(--muted)',
+                                  fontSize: 10.5,
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Đúng
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setBatchQuestions((prev) =>
+                                    prev.map((it) =>
+                                      it.id === qItem.id
+                                        ? { ...it, tfOptions: it.tfOptions.map((o) => (o.key === stmt.key ? { ...o, isCorrect: false } : o)) }
+                                        : it
+                                    )
+                                  )
+                                }
+                                style={{
+                                  padding: '3px 8px',
+                                  borderRadius: 6,
+                                  border: `1px solid ${!stmt.isCorrect ? '#ef5f70' : 'var(--line)'}`,
+                                  background: !stmt.isCorrect ? '#ef5f70' : 'transparent',
+                                  color: !stmt.isCorrect ? '#fff' : 'var(--muted)',
+                                  fontSize: 10.5,
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Sai
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {qItem.questionType === 'short_answer' && (
+                        <div>
+                          <input
+                            value={qItem.correctAnswerText}
+                            onFocus={() => setActiveFieldTarget({ scope: 'batch', batchId: qItem.id, field: 'short_answer' })}
+                            onChange={(e) => {
+                              const val = e.target.value
+                              setBatchQuestions((prev) =>
+                                prev.map((it) => (it.id === qItem.id ? { ...it, correctAnswerText: val } : it))
+                              )
+                            }}
+                            placeholder="Đáp án trả lời ngắn (VD: 12.5 | 25/2)..."
+                            style={{
+                              width: '100%',
+                              padding: '8px 12px',
+                              background: 'rgba(245,173,82,0.08)',
+                              border: '1px solid rgba(245,173,82,0.35)',
+                              borderRadius: 8,
+                              color: '#fff',
+                              fontSize: 12.5,
+                              fontWeight: 600,
+                              outline: 'none'
+                            }}
+                          />
+                        </div>
+                      )}
 
                       {/* Explanation & Explanation Image Attachment */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1646,6 +2166,26 @@ export default function QuestionBankModule({
               <option value="van_dung">Vận dụng</option>
               <option value="van_dung_cao">Vận dụng cao</option>
             </select>
+
+            <select
+              value={selectedQuestionType}
+              onChange={(e) => setSelectedQuestionType(e.target.value as any)}
+              style={{
+                background: 'rgba(18,23,39,0.95)',
+                border: '1px solid var(--line)',
+                borderRadius: 9,
+                padding: '8px 12px',
+                color: '#fff',
+                fontSize: 12.5,
+                outline: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="all">Mọi loại câu hỏi</option>
+              <option value="single_choice">Trắc nghiệm 4 đáp án (A-B-C-D)</option>
+              <option value="true_false">Đúng / Sai (4 ý a, b, c, d)</option>
+              <option value="short_answer">Trắc nghiệm Trả lời ngắn</option>
+            </select>
           </div>
 
           <div className="search-box" style={{ width: 260 }}>
@@ -1707,8 +2247,25 @@ export default function QuestionBankModule({
                   })()}
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontSize: 11, color: '#38bdf8', background: 'rgba(56,189,248,0.1)', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>Trắc nghiệm 4 đáp án</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  {(() => {
+                    const tm = QUESTION_TYPE_META[q.questionType || 'single_choice'] || QUESTION_TYPE_META.single_choice
+                    return (
+                      <span
+                        style={{
+                          fontSize: 11,
+                          color: tm.color,
+                          background: tm.bg,
+                          border: `1px solid ${tm.border}`,
+                          padding: '2px 9px',
+                          borderRadius: 6,
+                          fontWeight: 700
+                        }}
+                      >
+                        {tm.shortLabel}
+                      </span>
+                    )
+                  })()}
                   <button
                     onClick={() => handleStartEditQuestion(q)}
                     style={{ background: 'rgba(139,124,246,0.15)', border: '1px solid rgba(139,124,246,0.3)', color: '#c4b5fd', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}
@@ -1741,43 +2298,132 @@ export default function QuestionBankModule({
                 </div>
               )}
 
-              {/* Options List */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                {q.options.map((opt) => (
-                  <div
-                    key={opt.key}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      padding: '10px 14px',
-                      borderRadius: 9,
-                      background: opt.isCorrect ? 'rgba(49,213,160,0.1)' : 'rgba(255,255,255,0.025)',
-                      border: `1px solid ${opt.isCorrect ? '#31d5a0' : 'var(--line)'}`,
-                      color: opt.isCorrect ? '#fff' : '#b8c0d6',
-                      fontSize: 13
-                    }}
-                  >
-                    <span
+              {/* Answer Preview by Type */}
+              {q.questionType === 'short_answer' ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                    padding: '11px 14px',
+                    borderRadius: 10,
+                    background: 'rgba(245,173,82,0.08)',
+                    border: '1px solid rgba(245,173,82,0.32)'
+                  }}
+                >
+                  <span style={{ fontSize: 12, fontWeight: 700, color: '#f5ad52' }}>Đáp án trả lời ngắn:</span>
+                  {(q.correctAnswerText || '')
+                    .split(/[|;]/)
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .map((ansItem, aIdx) => (
+                      <span
+                        key={aIdx}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: 7,
+                          background: 'rgba(49,213,160,0.14)',
+                          border: '1px solid rgba(49,213,160,0.4)',
+                          color: '#31d5a0',
+                          fontSize: 13,
+                          fontWeight: 800
+                        }}
+                      >
+                        {cleanMathText(ansItem)}
+                      </span>
+                    ))}
+                </div>
+              ) : q.questionType === 'true_false' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {q.options.map((opt, sIdx) => {
+                    const keyLabel = (opt.key || String.fromCharCode(97 + sIdx)).toLowerCase()
+                    return (
+                      <div
+                        key={`${opt.key}-${sIdx}`}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: '9px 14px',
+                          borderRadius: 9,
+                          background: 'rgba(255,255,255,0.025)',
+                          border: `1px solid ${opt.isCorrect ? 'rgba(49,213,160,0.38)' : 'rgba(239,95,112,0.34)'}`,
+                          fontSize: 13
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 24,
+                            height: 24,
+                            borderRadius: 6,
+                            background: 'rgba(139,124,246,0.15)',
+                            color: '#c4b5fd',
+                            fontWeight: 800,
+                            display: 'grid',
+                            placeItems: 'center',
+                            fontSize: 11.5,
+                            flexShrink: 0
+                          }}
+                        >
+                          {keyLabel})
+                        </span>
+                        <span style={{ flex: 1, color: 'var(--text)' }}>{cleanMathText(opt.content)}</span>
+                        <span
+                          style={{
+                            padding: '3px 9px',
+                            borderRadius: 6,
+                            background: opt.isCorrect ? 'rgba(49,213,160,0.16)' : 'rgba(239,95,112,0.16)',
+                            color: opt.isCorrect ? '#31d5a0' : '#ef5f70',
+                            fontWeight: 800,
+                            fontSize: 11,
+                            flexShrink: 0
+                          }}
+                        >
+                          {opt.isCorrect ? '✓ ĐÚNG' : '✕ SAI'}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  {q.options.map((opt) => (
+                    <div
+                      key={opt.key}
                       style={{
-                        width: 22,
-                        height: 22,
-                        borderRadius: 6,
-                        background: opt.isCorrect ? '#31d5a0' : 'rgba(255,255,255,0.06)',
-                        color: opt.isCorrect ? '#000' : 'var(--muted)',
-                        fontWeight: 700,
-                        display: 'grid',
-                        placeItems: 'center',
-                        fontSize: 11
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '10px 14px',
+                        borderRadius: 9,
+                        background: opt.isCorrect ? 'rgba(49,213,160,0.1)' : 'rgba(255,255,255,0.025)',
+                        border: `1px solid ${opt.isCorrect ? '#31d5a0' : 'var(--line)'}`,
+                        color: opt.isCorrect ? '#fff' : '#b8c0d6',
+                        fontSize: 13
                       }}
                     >
-                      {opt.key}
-                    </span>
-                    <span>{cleanMathText(opt.content)}</span>
-                    {opt.isCorrect && <Check size={16} color="#31d5a0" style={{ marginLeft: 'auto' }} />}
-                  </div>
-                ))}
-              </div>
+                      <span
+                        style={{
+                          width: 22,
+                          height: 22,
+                          borderRadius: 6,
+                          background: opt.isCorrect ? '#31d5a0' : 'rgba(255,255,255,0.06)',
+                          color: opt.isCorrect ? '#000' : 'var(--muted)',
+                          fontWeight: 700,
+                          display: 'grid',
+                          placeItems: 'center',
+                          fontSize: 11
+                        }}
+                      >
+                        {opt.key}
+                      </span>
+                      <span>{cleanMathText(opt.content)}</span>
+                      {opt.isCorrect && <Check size={16} color="#31d5a0" style={{ marginLeft: 'auto' }} />}
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {/* Explanation & Explanation Image */}
               {(q.explanation || q.explanationImageUrl) && (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   View,
   Text,
@@ -13,15 +13,16 @@ import {
   Platform,
   StatusBar
 } from 'react-native'
+import { useFocusEffect } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { RADIUS, SPACING, ThemeColors } from '../constants/theme'
 import { useTheme } from '../context/ThemeContext'
 import { Header } from '../components/Header'
 import { MathLatexText } from '../components/MathLatexText'
 import { studentApi } from '../api/student.api'
-import { History, Calendar, CheckCircle2, XCircle, ArrowLeft, Sparkles } from 'lucide-react-native'
+import { History, Calendar, CheckCircle2, XCircle, ArrowLeft, Sparkles, Brain } from 'lucide-react-native'
 
-export const HistoryScreen = () => {
+export const HistoryScreen = ({ navigation }: any) => {
   const { colors } = useTheme()
   const styles = useMemo(() => createStyles(colors), [colors])
   const insets = useSafeAreaInsets()
@@ -77,9 +78,11 @@ export const HistoryScreen = () => {
     }
   }
 
-  useEffect(() => {
-    fetchHistory()
-  }, [])
+  useFocusEffect(
+    useCallback(() => {
+      fetchHistory()
+    }, [])
+  )
 
   const handleOpenDetail = async (attemptId: number) => {
     setIsLoadingDetail(true)
@@ -148,6 +151,9 @@ export const HistoryScreen = () => {
                 </View>
 
                 <Text style={styles.examTitle}>{examTitle}</Text>
+                <Text style={{ fontSize: 11.5, color: colors.textMuted, marginBottom: 8 }}>
+                  Trạng thái: {item.status === 'completed' ? 'Đã hoàn thành' : 'Đang làm'} · Đúng {item.correct_answers_count ?? 0}/{item.exam?.total_questions ?? 5} câu
+                </Text>
 
                 {item.teacher_note ? (
                   <View
@@ -166,13 +172,34 @@ export const HistoryScreen = () => {
                   </View>
                 ) : null}
 
-                <View style={styles.metaRow}>
+                <View style={[styles.metaRow, { flexWrap: 'wrap', gap: 8 }]}>
                   <View style={styles.metaItem}>
                     <Calendar size={13} color={colors.textMuted} />
-                    <Text style={styles.metaText}>{new Date(dateStr).toLocaleString()}</Text>
+                    <Text style={styles.metaText}>{new Date(dateStr).toLocaleString('vi-VN')}</Text>
                   </View>
 
-                  <Text style={styles.viewDetailText}>Xem chi tiết bài làm →</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    {navigation && (
+                      <TouchableOpacity
+                        onPress={() => navigation.navigate('Recovery')}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          paddingHorizontal: 8,
+                          paddingVertical: 4,
+                          borderRadius: 6,
+                          backgroundColor: 'rgba(49,213,160,0.14)',
+                          borderWidth: 1,
+                          borderColor: 'rgba(49,213,160,0.35)'
+                        }}
+                      >
+                        <Brain size={12} color={colors.success} />
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: colors.success }}>Ôn câu sai</Text>
+                      </TouchableOpacity>
+                    )}
+                    <Text style={styles.viewDetailText}>Xem chi tiết →</Text>
+                  </View>
                 </View>
               </TouchableOpacity>
             )
@@ -257,57 +284,111 @@ export const HistoryScreen = () => {
                       </View>
                     ) : null}
 
-                    <View style={{ gap: 6, marginVertical: SPACING.sm }}>
-                      {(q.options || []).map((opt: any, optIdx: number) => {
-                        const isChosen = d.selected_option_id === opt.id
-                        const isCorrect = Boolean(opt.is_correct)
-                        const optKey = opt.option_key || String.fromCharCode(65 + optIdx)
-
-                        return (
-                          <View
-                            key={`hist_opt_${opt.id || optIdx}`}
-                            style={[
-                              styles.optItem,
-                              isCorrect && styles.optRight,
-                              isChosen && !isCorrect && styles.optWrong
-                            ]}
-                          >
-                            {isCorrect ? (
-                              <CheckCircle2 size={16} color={colors.success} />
-                            ) : isChosen ? (
-                              <XCircle size={16} color={colors.danger} />
-                            ) : (
-                              <View style={styles.optBullet}>
-                                <Text style={styles.optBulletText}>{optKey}</Text>
-                              </View>
-                            )}
-
-                            <View style={{ flex: 1, marginHorizontal: 6 }}>
-                              <MathLatexText
-                                content={opt.content}
+                    {q.question_type === 'short_answer' ? (
+                      <View style={{ gap: 6, marginVertical: SPACING.sm }}>
+                        <View
+                          style={[
+                            styles.optItem,
+                            isRight ? styles.optRight : styles.optWrong
+                          ]}
+                        >
+                          <Text style={{ fontSize: 12.5, fontWeight: '700', color: isRight ? colors.success : colors.danger }}>
+                            Bạn điền: {d.answer_text || '(Bỏ trống)'}
+                          </Text>
+                        </View>
+                        {!isRight && (
+                          <View style={[styles.optItem, styles.optRight]}>
+                            <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.success }}>
+                              ✓ Đáp án đúng: {q.correct_answer_text || '—'}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    ) : q.question_type === 'true_false' ? (
+                      <View style={{ gap: 6, marginVertical: SPACING.sm }}>
+                        {(() => {
+                          let parsedTf: Record<string, boolean> = {}
+                          if (d.answer_text) {
+                            try {
+                              parsedTf = JSON.parse(d.answer_text)
+                            } catch {}
+                          }
+                          return (q.options || []).map((opt: any, optIdx: number) => {
+                            const sKey = (opt.option_key || String.fromCharCode(97 + optIdx)).toLowerCase()
+                            const rightVal = Boolean(opt.is_correct)
+                            const chosenVal = parsedTf[opt.id] ?? parsedTf[String(opt.id)] ?? parsedTf[sKey]
+                            const stmtOk = chosenVal === rightVal
+                            return (
+                              <View
+                                key={`hist_tf_${opt.id || optIdx}`}
                                 style={[
-                                  { fontSize: 13 },
-                                  isCorrect && { color: colors.success, fontWeight: '700' },
-                                  isChosen && !isCorrect && { color: colors.danger, fontWeight: '600' }
+                                  styles.optItem,
+                                  stmtOk ? styles.optRight : styles.optWrong,
+                                  { flexDirection: 'column', alignItems: 'flex-start', gap: 4 }
                                 ]}
-                              />
-                            </View>
-
-                            {isCorrect ? (
-                              <View style={styles.badgeSuccess}>
-                                <Text style={styles.badgeSuccessText}>
-                                  {isChosen ? '✓ BẠN CHỌN ĐÚNG' : '✓ ĐÁP ÁN ĐÚNG'}
+                              >
+                                <MathLatexText content={`${sKey}) ${opt.content}`} style={{ fontSize: 13 }} />
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: stmtOk ? colors.success : colors.danger }}>
+                                  Bạn chọn: {chosenVal === true ? 'Đúng' : chosenVal === false ? 'Sai' : 'Bỏ trống'} · Đáp án: {rightVal ? 'Đúng' : 'Sai'}
                                 </Text>
                               </View>
-                            ) : isChosen ? (
-                              <View style={styles.badgeDanger}>
-                                <Text style={styles.badgeDangerText}>✗ BẠN ĐÃ CHỌN</Text>
+                            )
+                          })
+                        })()}
+                      </View>
+                    ) : (
+                      <View style={{ gap: 6, marginVertical: SPACING.sm }}>
+                        {(q.options || []).map((opt: any, optIdx: number) => {
+                          const isChosen = d.selected_option_id === opt.id
+                          const isCorrect = Boolean(opt.is_correct)
+                          const optKey = opt.option_key || String.fromCharCode(65 + optIdx)
+
+                          return (
+                            <View
+                              key={`hist_opt_${opt.id || optIdx}`}
+                              style={[
+                                styles.optItem,
+                                isCorrect && styles.optRight,
+                                isChosen && !isCorrect && styles.optWrong
+                              ]}
+                            >
+                              {isCorrect ? (
+                                <CheckCircle2 size={16} color={colors.success} />
+                              ) : isChosen ? (
+                                <XCircle size={16} color={colors.danger} />
+                              ) : (
+                                <View style={styles.optBullet}>
+                                  <Text style={styles.optBulletText}>{optKey}</Text>
+                                </View>
+                              )}
+
+                              <View style={{ flex: 1, marginHorizontal: 6 }}>
+                                <MathLatexText
+                                  content={opt.content}
+                                  style={[
+                                    { fontSize: 13 },
+                                    isCorrect && { color: colors.success, fontWeight: '700' },
+                                    isChosen && !isCorrect && { color: colors.danger, fontWeight: '600' }
+                                  ]}
+                                />
                               </View>
-                            ) : null}
-                          </View>
-                        )
-                      })}
-                    </View>
+
+                              {isCorrect ? (
+                                <View style={styles.badgeSuccess}>
+                                  <Text style={styles.badgeSuccessText}>
+                                    {isChosen ? '✓ BẠN CHỌN ĐÚNG' : '✓ ĐÁP ÁN ĐÚNG'}
+                                  </Text>
+                                </View>
+                              ) : isChosen ? (
+                                <View style={styles.badgeDanger}>
+                                  <Text style={styles.badgeDangerText}>✗ BẠN ĐÃ CHỌN</Text>
+                                </View>
+                              ) : null}
+                            </View>
+                          )
+                        })}
+                      </View>
+                    )}
 
                     {q.explanation || q.explanation_image_url ? (
                       <View style={styles.explainBox}>

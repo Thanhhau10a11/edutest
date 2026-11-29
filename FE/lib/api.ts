@@ -232,13 +232,30 @@ export const api = {
       q.set('device_name', options?.deviceName || getDeviceName())
       return request<any>(`/student/exams/${id}/start?${q.toString()}`)
     },
-    submitExam: (id: number, data: { answers: { question_id: number; selected_option_id: number | null }[] }) =>
+    submitExam: (
+      id: number,
+      data: {
+        answers: {
+          question_id: number
+          selected_option_id?: number | null
+          answer_text?: string | null
+          tf_answers?: Record<string, boolean>
+        }[]
+      }
+    ) =>
       request<any>(`/student/exams/${id}/submit`, {
         method: 'POST',
         body: JSON.stringify(data),
       }),
     getRecoveryQuestions: () => request<any>('/student/recovery'),
-    submitRecoveryPractice: (data: { answers: { question_id: number; selected_option_id: number | null }[] }) =>
+    submitRecoveryPractice: (data: {
+      answers: {
+        question_id: number
+        selected_option_id?: number | null
+        answer_text?: string | null
+        tf_answers?: Record<string, boolean>
+      }[]
+    }) =>
       request<any>('/student/recovery/submit', {
         method: 'POST',
         body: JSON.stringify(data),
@@ -250,7 +267,15 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
-    submitPractice: (data: { title?: string; answers: { question_id: number; selected_option_id: number | null }[] }) =>
+    submitPractice: (data: {
+      title?: string
+      answers: {
+        question_id: number
+        selected_option_id?: number | null
+        answer_text?: string | null
+        tf_answers?: Record<string, boolean>
+      }[]
+    }) =>
       request<any>('/student/practice/submit', {
         method: 'POST',
         body: JSON.stringify(data),
@@ -349,13 +374,14 @@ export const api = {
 
   // 8. Questions (Question Bank)
   questions: {
-    getAll: (params?: { subject_id?: number; search?: string; exam_id?: number; topic?: string; difficulty?: string }) => {
+    getAll: (params?: { subject_id?: number; search?: string; exam_id?: number; topic?: string; difficulty?: string; question_type?: string }) => {
       const q = new URLSearchParams()
       if (params?.subject_id) q.set('subject_id', String(params.subject_id))
       if (params?.search) q.set('search', params.search)
       if (params?.exam_id) q.set('exam_id', String(params.exam_id))
       if (params?.topic) q.set('topic', params.topic)
       if (params?.difficulty) q.set('difficulty', params.difficulty)
+      if (params?.question_type) q.set('question_type', params.question_type)
       const queryStr = q.toString() ? `?${q.toString()}` : ''
       return request<any[]>(`/questions${queryStr}`)
     },

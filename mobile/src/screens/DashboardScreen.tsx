@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   RefreshControl,
   Alert
 } from 'react-native'
+import { useFocusEffect } from '@react-navigation/native'
 import { RADIUS, SPACING, ThemeColors } from '../constants/theme'
 import { useTheme } from '../context/ThemeContext'
 import { Header } from '../components/Header'
@@ -42,6 +43,7 @@ export const DashboardScreen = ({ navigation }: any) => {
   const [refreshing, setRefreshing] = useState(false)
 
   // Custom Topic & Difficulty Practice Builder
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('all')
   const [selectedTopic, setSelectedTopic] = useState<string>('all')
   const [selectedDiff, setSelectedDiff] = useState<string>('all')
   const [selectedCount, setSelectedCount] = useState<number>(5)
@@ -65,14 +67,17 @@ export const DashboardScreen = ({ navigation }: any) => {
     }
   }
 
-  useEffect(() => {
-    loadAll()
-  }, [])
+  useFocusEffect(
+    useCallback(() => {
+      loadAll()
+    }, [])
+  )
 
-  const handleStartPractice = async (overrides?: { topic?: string; difficulty?: string; count?: number }) => {
+  const handleStartPractice = async (overrides?: { subject_id?: string; topic?: string; difficulty?: string; count?: number }) => {
     setIsGenerating(true)
     try {
       const res = await studentApi.generatePractice({
+        subject_id: overrides?.subject_id ?? selectedSubjectId,
         topic: overrides?.topic ?? selectedTopic,
         difficulty: overrides?.difficulty ?? selectedDiff,
         count: overrides?.count ?? selectedCount
@@ -108,7 +113,10 @@ export const DashboardScreen = ({ navigation }: any) => {
   }
 
   const ov = dashboard?.overview || {}
-  const topics: any[] = practiceOpts?.topics || []
+  const subjects: any[] = practiceOpts?.subjects || []
+  const topics: any[] = (practiceOpts?.topics || []).filter(
+    (t: any) => selectedSubjectId === 'all' || String(t.subject_id) === selectedSubjectId
+  )
   const maxAvailableMobileQ = topics
     .filter((t: any) => selectedTopic === 'all' || t.topic === selectedTopic)
     .reduce((sum: number, t: any) => sum + (selectedDiff === 'all' ? Number(t.total || 0) : Number(t[selectedDiff] || 0)), 0)
@@ -259,12 +267,127 @@ export const DashboardScreen = ({ navigation }: any) => {
             )}
           </View>
 
+          {/* Score Trend Chart + Weak Topics (Đồng nhất 100% với Web Dashboard) */}
+          <View style={styles.card}>
+            <Text style={[styles.sectionTitle, { marginBottom: 10 }]}>📊 Biểu đồ tiến độ điểm số gần đây</Text>
+            {(dashboard?.score_trend || []).length === 0 ? (
+              <Text style={{ fontSize: 12, color: colors.textMuted, textAlign: 'center', paddingVertical: 14 }}>
+                Hoàn thành bài kiểm tra đầu tiên để xem biểu đồ tiến độ điểm!
+              </Text>
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 120, gap: 8, paddingTop: 14 }}>
+                {(dashboard.score_trend || []).map((pt: any, idx: number) => {
+                  const sc = Number(pt.score || 0)
+                  const barPct = Math.max(10, Math.min(100, (sc / 10) * 100))
+                  const barColor = sc >= 8 ? colors.success : sc >= 5 ? colors.primary : colors.danger
+                  return (
+                    <View key={pt.attempt_id || idx} style={{ flex: 1, alignItems: 'center', height: '100%', justifyContent: 'flex-end', gap: 4 }}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: barColor }}>{sc}</Text>
+                      <View
+                        style={{
+                          width: '75%',
+                          maxWidth: 28,
+                          height: `${barPct}%` as any,
+                          backgroundColor: barColor,
+                          borderTopLeftRadius: 6,
+                          borderTopRightRadius: 6
+                        }}
+                      />
+                      <Text style={{ fontSize: 9.5, color: colors.textMuted }}>#{idx + 1}</Text>
+                    </View>
+                  )
+                })}
+              </View>
+            )}
+          </View>
+
+          <View style={styles.card}>
+            <Text style={[styles.sectionTitle, { marginBottom: 8 }]}>🎯 Kiến thức cần cải thiện</Text>
+            {(dashboard?.weak_topics || []).length === 0 ? (
+              <Text style={{ fontSize: 12, color: colors.success, fontWeight: '600' }}>
+                🎉 Hiện chưa phát hiện lỗ hổng kiến thức nghiêm trọng nào!
+              </Text>
+            ) : (
+              <View style={{ gap: 8 }}>
+                {dashboard.weak_topics.slice(0, 4).map((wt: any) => (
+                  <View
+                    key={wt.topic}
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: 10,
+                      borderRadius: RADIUS.md,
+                      backgroundColor: colors.subtleBg,
+                      borderWidth: 1,
+                      borderColor: colors.cardBorder,
+                      gap: 8
+                    }}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>{wt.topic}</Text>
+                      <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                        Đúng {wt.correct}/{wt.total} câu ({wt.accuracy}%)
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => handleStartPractice({ topic: wt.topic, difficulty: 'all', count: 5 })}
+                      style={{
+                        paddingHorizontal: 11,
+                        paddingVertical: 6,
+                        borderRadius: RADIUS.sm,
+                        borderWidth: 1,
+                        borderColor: 'rgba(49,213,160,0.4)',
+                        backgroundColor: 'rgba(49,213,160,0.12)'
+                      }}
+                    >
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: colors.success }}>Ôn ngay</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+
           {/* Topic & Difficulty Self-Practice */}
           <View style={styles.card}>
             <View style={styles.sectionHeader}>
               <Target size={17} color={colors.success} />
               <Text style={styles.sectionTitle}>Luyện tập theo Chủ đề & Mức độ</Text>
             </View>
+
+            {subjects.length > 0 && (
+              <>
+                <Text style={styles.subLabel}>Chọn môn học:</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingBottom: 6 }}>
+                  <TouchableOpacity
+                    style={[styles.chip, selectedSubjectId === 'all' && styles.chipActive]}
+                    onPress={() => {
+                      setSelectedSubjectId('all')
+                      setSelectedTopic('all')
+                    }}
+                  >
+                    <Text style={[styles.chipText, selectedSubjectId === 'all' && styles.chipTextActive]}>
+                      Tất cả môn
+                    </Text>
+                  </TouchableOpacity>
+                  {subjects.map((s: any) => (
+                    <TouchableOpacity
+                      key={s.id}
+                      style={[styles.chip, selectedSubjectId === String(s.id) && styles.chipActive]}
+                      onPress={() => {
+                        setSelectedSubjectId(String(s.id))
+                        setSelectedTopic('all')
+                      }}
+                    >
+                      <Text style={[styles.chipText, selectedSubjectId === String(s.id) && styles.chipTextActive]}>
+                        {s.name}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </>
+            )}
 
             <Text style={styles.subLabel}>Chọn chủ đề:</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingBottom: 8 }}>

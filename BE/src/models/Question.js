@@ -35,8 +35,13 @@ const Question = sequelize.define('Question', {
     allowNull: true
   },
   question_type: {
-    type: DataTypes.ENUM('single_choice', 'multiple_choice'),
+    type: DataTypes.ENUM('single_choice', 'multiple_choice', 'true_false', 'short_answer'),
     defaultValue: 'single_choice'
+  },
+  correct_answer_text: {
+    type: DataTypes.STRING(500),
+    allowNull: true,
+    defaultValue: null
   },
   points: {
     type: DataTypes.DECIMAL(4, 2),

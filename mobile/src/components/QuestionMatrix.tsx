@@ -7,6 +7,7 @@ interface QuestionMatrixProps {
   totalQuestions: number
   currentIndex: number
   answers: Record<number, number>
+  answeredMap?: Record<number, boolean>
   flagged?: Record<number, boolean>
   questionIds: number[]
   onSelectIndex: (index: number) => void
@@ -16,6 +17,7 @@ export const QuestionMatrix: React.FC<QuestionMatrixProps> = ({
   totalQuestions,
   currentIndex,
   answers,
+  answeredMap,
   flagged = {},
   questionIds,
   onSelectIndex
@@ -33,7 +35,9 @@ export const QuestionMatrix: React.FC<QuestionMatrixProps> = ({
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.list}>
         {Array.from({ length: totalQuestions }).map((_, idx) => {
           const qId = questionIds[idx]
-          const isAnswered = qId !== undefined && answers[qId] !== undefined
+          const isAnswered =
+            qId !== undefined &&
+            (answeredMap ? Boolean(answeredMap[qId]) : answers[qId] !== undefined)
           const isFlagged = qId !== undefined && Boolean(flagged[qId])
           const isCurrent = currentIndex === idx
 

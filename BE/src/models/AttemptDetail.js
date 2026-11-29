@@ -19,6 +19,11 @@ const AttemptDetail = sequelize.define('AttemptDetail', {
     type: DataTypes.INTEGER,
     allowNull: true
   },
+  answer_text: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    defaultValue: null
+  },
   is_correct: {
     type: DataTypes.BOOLEAN,
     defaultValue: false

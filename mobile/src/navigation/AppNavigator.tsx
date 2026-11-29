@@ -59,7 +59,7 @@ function MainTabNavigator() {
           name="Recovery"
           component={RecoveryScreen}
           options={{
-            tabBarLabel: 'Luyện tập',
+            tabBarLabel: 'Phục hồi',
             tabBarIcon: ({ color, size }) => <Brain size={size} color={color} />
           }}
         />

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   View,
   Text,
@@ -6,20 +6,23 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  RefreshControl
+  RefreshControl,
+  Alert
 } from 'react-native'
+import { useFocusEffect } from '@react-navigation/native'
 import { RADIUS, SPACING, ThemeColors } from '../constants/theme'
 import { useTheme } from '../context/ThemeContext'
 import { Header } from '../components/Header'
 import { PinEntryModal } from '../components/PinEntryModal'
 import { studentApi } from '../api/student.api'
-import { FileText, Clock, HelpCircle, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react-native'
+import { FileText, Clock, HelpCircle, ArrowRight, ShieldCheck, CheckCircle2, Brain, RotateCcw, KeyRound } from 'lucide-react-native'
 
 export const ExamsScreen = ({ navigation }: any) => {
   const { colors } = useTheme()
   const styles = useMemo(() => createStyles(colors), [colors])
 
   const [exams, setExams] = useState<any[]>([])
+  const [recoverySummary, setRecoverySummary] = useState<any>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -30,9 +33,15 @@ export const ExamsScreen = ({ navigation }: any) => {
 
   const fetchExams = async () => {
     try {
-      const res = await studentApi.getAvailableExams()
+      const [res, recRes] = await Promise.all([
+        studentApi.getAvailableExams(),
+        studentApi.getRecovery().catch(() => null)
+      ])
       if (res.success && Array.isArray(res.data)) {
         setExams(res.data)
+      }
+      if (recRes?.data?.summary) {
+        setRecoverySummary(recRes.data.summary)
       }
     } catch (err) {
       console.log('Error fetching exams:', err)
@@ -42,9 +51,36 @@ export const ExamsScreen = ({ navigation }: any) => {
     }
   }
 
-  useEffect(() => {
-    fetchExams()
-  }, [])
+  useFocusEffect(
+    useCallback(() => {
+      fetchExams()
+    }, [])
+  )
+
+  const startExamDirectOrWithPin = async (examItem: any) => {
+    setPinError(null)
+    if (examItem.requires_pin === false) {
+      const examTargetId = examItem.exam_id || examItem.id
+      setIsStarting(true)
+      try {
+        const res = await studentApi.startExam(examTargetId)
+        if (res.success && res.data) {
+          navigation.navigate('ExamRoom', { examData: res.data })
+          return
+        }
+      } catch (err: any) {
+        if (err.response?.data?.code === 'INVALID_EXAM_PIN') {
+          setSelectedExam(examItem)
+          return
+        }
+        Alert.alert('Thông báo', err.response?.data?.message || 'Không thể mở đề thi lúc này')
+        return
+      } finally {
+        setIsStarting(false)
+      }
+    }
+    setSelectedExam(examItem)
+  }
 
   const handleStartExam = async (pin: string) => {
     if (!selectedExam) return
@@ -79,13 +115,21 @@ export const ExamsScreen = ({ navigation }: any) => {
     return (
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <View style={styles.codeTag}>
-            <FileText size={12} color={colors.primary} style={{ marginRight: 4 }} />
-            <Text style={styles.codeText}>{examCode}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={styles.codeTag}>
+              <FileText size={12} color={colors.primary} style={{ marginRight: 4 }} />
+              <Text style={styles.codeText}>{examCode}</Text>
+            </View>
+            {item.requires_pin !== false && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 3, borderRadius: RADIUS.sm, backgroundColor: 'rgba(245,173,82,0.14)' }}>
+                <KeyRound size={11} color={colors.warning} />
+                <Text style={{ fontSize: 10, fontWeight: '700', color: colors.warning }}>PIN Ca thi</Text>
+              </View>
+            )}
           </View>
           <View style={[styles.statusTag, isCompleted && styles.statusCompleted]}>
             <Text style={[styles.statusText, isCompleted && styles.statusCompletedText]}>
-              {isCompleted ? '✓ ĐÃ NỘP BÀI' : isInProgress ? '⏳ ĐANG LÀM DỞ' : 'CHƯA MỞ ĐỀ'}
+              {isCompleted ? `ĐÃ NỘP · ${item.student_attempt?.total_score ?? '--'}đ` : isInProgress ? '⏳ ĐANG LÀM DỞ' : 'CHƯA MỞ ĐỀ'}
             </Text>
           </View>
         </View>
@@ -114,26 +158,28 @@ export const ExamsScreen = ({ navigation }: any) => {
           </View>
         </View>
 
-        <View style={styles.cardFooter}>
+        <View style={[styles.cardFooter, { justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }]}>
           {isCompleted ? (
             <View style={styles.resultRow}>
               <CheckCircle2 size={16} color={colors.success} />
               <Text style={styles.scoreText}>
-                Điểm đạt: <Text style={{ color: colors.success, fontWeight: '800' }}>{item.student_attempt?.total_score ?? '--'}</Text>
+                Điểm đạt: <Text style={{ color: colors.success, fontWeight: '800' }}>{item.student_attempt?.total_score ?? '--'}/10đ</Text>
               </Text>
             </View>
           ) : (
-            <TouchableOpacity
-              style={styles.actionBtn}
-              onPress={() => {
-                setSelectedExam(item)
-                setPinError(null)
-              }}
-            >
-              <Text style={styles.actionBtnText}>{isInProgress ? 'Tiếp tục làm bài' : 'Vào ca thi ngay'}</Text>
-              <ArrowRight size={15} color="#fff" />
-            </TouchableOpacity>
+            <View />
           )}
+
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => startExamDirectOrWithPin(item)}
+          >
+            {isCompleted ? <RotateCcw size={14} color="#fff" /> : null}
+            <Text style={styles.actionBtnText}>
+              {isCompleted ? 'Làm lại đề thi' : isInProgress ? 'Tiếp tục làm bài' : 'Vào ca thi ngay'}
+            </Text>
+            <ArrowRight size={15} color="#fff" />
+          </TouchableOpacity>
         </View>
       </View>
     )
@@ -154,6 +200,38 @@ export const ExamsScreen = ({ navigation }: any) => {
           keyExtractor={(item, idx) => String(item.exam_id || item.id || idx)}
           renderItem={renderExamCard}
           contentContainerStyle={styles.list}
+          ListHeaderComponent={
+            (recoverySummary?.total_mistakes_found ?? 0) > 0 ? (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => navigation.navigate('Recovery')}
+                style={{
+                  padding: SPACING.md,
+                  borderRadius: RADIUS.lg,
+                  backgroundColor: 'rgba(16,185,129,0.12)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(49,213,160,0.4)',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  marginBottom: 4
+                }}
+              >
+                <View style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: 'rgba(49,213,160,0.18)', justifyContent: 'center', alignItems: 'center' }}>
+                  <Brain size={20} color={colors.success} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: colors.success }}>
+                    PHỤC HỒI KIẾN THỨC (+5 XU & +3Đ / CÂU)
+                  </Text>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, marginTop: 2 }}>
+                    Bạn có {recoverySummary.pending_recovery_count ?? 0} câu từng làm sai cần ôn lại
+                  </Text>
+                </View>
+                <ArrowRight size={16} color={colors.success} />
+              </TouchableOpacity>
+            ) : null
+          }
           refreshControl={
             <RefreshControl
               refreshing={refreshing}

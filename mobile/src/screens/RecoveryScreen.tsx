@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   View,
   Text,
@@ -8,16 +8,18 @@ import {
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
-  Alert
+  Alert,
+  TextInput
 } from 'react-native'
+import { useFocusEffect } from '@react-navigation/native'
 import { RADIUS, SPACING, ThemeColors } from '../constants/theme'
 import { useTheme } from '../context/ThemeContext'
 import { Header } from '../components/Header'
 import { MathLatexText } from '../components/MathLatexText'
 import { studentApi } from '../api/student.api'
-import { Sparkles, Brain, CheckCircle2, AlertCircle, PlayCircle } from 'lucide-react-native'
+import { Sparkles, Brain, CheckCircle2, AlertCircle, PlayCircle, RotateCcw } from 'lucide-react-native'
 
-export const RecoveryScreen = () => {
+export const RecoveryScreen = ({ navigation }: any) => {
   const { colors } = useTheme()
   const styles = useMemo(() => createStyles(colors), [colors])
 
@@ -29,6 +31,8 @@ export const RecoveryScreen = () => {
   // Luyện tập
   const [isPracticing, setIsPracticing] = useState(false)
   const [practiceAnswers, setPracticeAnswers] = useState<Record<number, number>>({})
+  const [practiceTfAnswers, setPracticeTfAnswers] = useState<Record<number, Record<number, boolean>>>({})
+  const [practiceShortAnswers, setPracticeShortAnswers] = useState<Record<number, string>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const fetchRecovery = async () => {
@@ -45,23 +49,82 @@ export const RecoveryScreen = () => {
     }
   }
 
-  useEffect(() => {
-    fetchRecovery()
-  }, [])
+  useFocusEffect(
+    useCallback(() => {
+      fetchRecovery()
+    }, [])
+  )
+
+  const handleStartExamRoomRecovery = (onlyPending = true) => {
+    const allQ = (data?.questions || data?.mistakes || []).map((q: any) => ({
+      ...q,
+      id: q.question_id || q.id,
+      question_type: q.question_type || 'single_choice',
+      points: Number((10 / Math.max(1, (data?.questions || []).length)).toFixed(2)),
+      options: q.options || q.raw_options || []
+    }))
+    let pool = onlyPending ? allQ.filter((q: any) => !q.is_recovered) : allQ
+    if (pool.length === 0) pool = allQ
+    if (pool.length === 0) {
+      Alert.alert('Thông báo', 'Hiện tại bạn chưa có câu hỏi sai nào cần phục hồi!')
+      return
+    }
+    if (navigation) {
+      navigation.navigate('ExamRoom', {
+        examData: {
+          is_recovery_practice: true,
+          code: 'PHUC_HOI',
+          title: `Luyện tập Phục hồi Kiến thức (${pool.length} câu)`,
+          duration_minutes: Math.max(10, pool.length * 2),
+          total_questions: pool.length,
+          questions: pool
+        }
+      })
+    } else {
+      handleStartPractice()
+    }
+  }
 
   const handleStartPractice = () => {
     setIsPracticing(true)
     setPracticeAnswers({})
+    setPracticeTfAnswers({})
+    setPracticeShortAnswers({})
   }
 
   const handleSubmitPractice = async () => {
-    const payload = Object.entries(practiceAnswers).map(([qId, oId]) => ({
-      question_id: Number(qId),
-      selected_option_id: Number(oId)
-    }))
+    const payload: Array<{
+      question_id: number
+      selected_option_id?: number | null
+      answer_text?: string | null
+      tf_answers?: Record<string, boolean>
+    }> = []
+
+    filteredQuestions.forEach((q: any) => {
+      const qId = Number(q.id || q.question_id)
+      const qType = q.question_type || 'single_choice'
+      if (qType === 'short_answer') {
+        const txt = (practiceShortAnswers[qId] || '').trim()
+        if (txt) {
+          payload.push({ question_id: qId, selected_option_id: null, answer_text: txt })
+        }
+      } else if (qType === 'true_false') {
+        const tfMap = practiceTfAnswers[qId] || {}
+        if (Object.keys(tfMap).length > 0) {
+          payload.push({
+            question_id: qId,
+            selected_option_id: null,
+            answer_text: JSON.stringify(tfMap),
+            tf_answers: tfMap
+          })
+        }
+      } else if (practiceAnswers[qId] !== undefined) {
+        payload.push({ question_id: qId, selected_option_id: Number(practiceAnswers[qId]) })
+      }
+    })
 
     if (payload.length === 0) {
-      Alert.alert('Chưa chọn đáp án', 'Vui lòng chọn ít nhất 1 câu trả lời')
+      Alert.alert('Chưa chọn đáp án', 'Vui lòng trả lời ít nhất 1 câu hỏi trước khi nộp')
       return
     }
 
@@ -128,11 +191,37 @@ export const RecoveryScreen = () => {
           </View>
         </View>
 
-        {!isPracticing && filteredQuestions.length > 0 && (
-          <TouchableOpacity style={styles.startBtn} onPress={handleStartPractice}>
-            <PlayCircle size={18} color="#fff" />
-            <Text style={styles.startBtnText}>BẮT ĐẦU LUYỆN TẬP PHỤC HỒI NGAY</Text>
-          </TouchableOpacity>
+        {!isPracticing && questions.length > 0 && (
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: SPACING.md }}>
+            <TouchableOpacity
+              style={[styles.startBtn, { flex: 1.4, marginTop: 0 }]}
+              onPress={() => handleStartExamRoomRecovery(true)}
+            >
+              <PlayCircle size={16} color="#fff" />
+              <Text style={styles.startBtnText}>
+                ÔN CÂU CẦN PHỤC HỒI ({summary.pending_recovery_count || questions.length})
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.startBtn,
+                {
+                  flex: 1,
+                  marginTop: 0,
+                  backgroundColor: colors.subtleBg,
+                  borderWidth: 1,
+                  borderColor: colors.cardBorder
+                }
+              ]}
+              onPress={() => handleStartExamRoomRecovery(false)}
+            >
+              <RotateCcw size={14} color={colors.text} />
+              <Text style={[styles.startBtnText, { color: colors.text }]}>
+                ÔN TOÀN BỘ ({questions.length})
+              </Text>
+            </TouchableOpacity>
+          </View>
         )}
       </View>
 
@@ -193,21 +282,46 @@ export const RecoveryScreen = () => {
             return (
               <View style={[styles.qCard, isRecovered && styles.qCardRecovered]}>
                 <View style={styles.qHeader}>
-                  <Text style={styles.qIndex}>CÂU HỎI {index + 1}</Text>
+                  <View style={{ flex: 1, marginRight: 8 }}>
+                    <Text style={styles.qIndex}>
+                      CÂU HỎI {index + 1} · {item.subject_name || 'Toán học'} ({item.exam_code || 'DE_THI'})
+                    </Text>
+                  </View>
                   {isRecovered ? (
                     <View style={styles.recoveredBadge}>
                       <CheckCircle2 size={12} color={colors.success} />
-                      <Text style={styles.recoveredBadgeText}>ĐÃ PHỤC HỒI</Text>
+                      <Text style={styles.recoveredBadgeText}>ĐÃ NẮM VỮNG</Text>
                     </View>
                   ) : (
                     <View style={styles.pendingBadge}>
                       <AlertCircle size={12} color={colors.danger} />
-                      <Text style={styles.pendingBadgeText}>CHƯA ÔN XONG</Text>
+                      <Text style={styles.pendingBadgeText}>SAI {item.times_wrong || 1} LẦN</Text>
                     </View>
                   )}
                 </View>
 
                 <MathLatexText content={item.content} style={styles.qContent} />
+
+                {!isPracticing && (item.last_chosen_option_key || item.last_chosen_option_content) && (
+                  <View
+                    style={{
+                      marginTop: 8,
+                      padding: 9,
+                      borderRadius: RADIUS.sm,
+                      backgroundColor: colors.subtleBg,
+                      gap: 4
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, color: colors.danger, fontWeight: '600' }}>
+                      Từng chọn sai: {item.last_chosen_option_key || ''} ({item.last_chosen_option_content || ''})
+                    </Text>
+                    {isRecovered && item.correct_option_content ? (
+                      <Text style={{ fontSize: 11.5, color: colors.success, fontWeight: '700' }}>
+                        ✓ Đáp án đã nắm vững: {item.correct_option_key || ''} ({item.correct_option_content})
+                      </Text>
+                    ) : null}
+                  </View>
+                )}
 
                 {item.image_url ? (
                   <View style={styles.qImageWrap}>
@@ -220,25 +334,107 @@ export const RecoveryScreen = () => {
                 ) : null}
 
                 {isPracticing ? (
-                  <View style={{ gap: 6, marginTop: SPACING.sm }}>
-                    {(item.options || []).map((o: any, oIdx: number) => {
-                      const oId = o.id ?? o.option_id ?? oIdx
-                      const isSel = chosenOpt === oId
-                      return (
-                        <TouchableOpacity
-                          key={`rec_opt_${qId}_${oId}_${oIdx}`}
-                          style={[styles.practiceOpt, isSel && styles.practiceOptSel]}
-                          onPress={() =>
-                            setPracticeAnswers((prev) => ({ ...prev, [qId]: oId }))
-                          }
-                        >
-                          <Text style={[styles.practiceOptText, isSel && { color: colors.primary, fontWeight: '700' }]}>
-                            {o.content}
-                          </Text>
-                        </TouchableOpacity>
-                      )
-                    })}
-                  </View>
+                  item.question_type === 'short_answer' ? (
+                    <View style={{ marginTop: SPACING.sm }}>
+                      <TextInput
+                        value={practiceShortAnswers[qId] || ''}
+                        onChangeText={(txt) =>
+                          setPracticeShortAnswers((prev) => ({ ...prev, [qId]: txt }))
+                        }
+                        placeholder="Nhập đáp án trả lời ngắn..."
+                        placeholderTextColor={colors.textMuted}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 10,
+                          borderRadius: RADIUS.md,
+                          backgroundColor: colors.subtleBg,
+                          borderWidth: 1,
+                          borderColor: (practiceShortAnswers[qId] || '').trim() ? colors.primary : colors.cardBorder,
+                          color: colors.text,
+                          fontSize: 14,
+                          fontWeight: '700'
+                        }}
+                      />
+                    </View>
+                  ) : item.question_type === 'true_false' ? (
+                    <View style={{ gap: 8, marginTop: SPACING.sm }}>
+                      {(item.options || []).map((o: any, oIdx: number) => {
+                        const oId = o.id ?? o.option_id ?? oIdx
+                        const sKey = (o.option_key || String.fromCharCode(97 + oIdx)).toLowerCase()
+                        const curVal = practiceTfAnswers[qId]?.[oId]
+                        return (
+                          <View
+                            key={`rec_tf_${qId}_${oId}_${oIdx}`}
+                            style={[styles.practiceOpt, { gap: 8 }]}
+                          >
+                            <Text style={styles.practiceOptText}>{sKey}) {o.content}</Text>
+                            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+                              <TouchableOpacity
+                                onPress={() =>
+                                  setPracticeTfAnswers((prev) => ({
+                                    ...prev,
+                                    [qId]: { ...(prev[qId] || {}), [oId]: true }
+                                  }))
+                                }
+                                style={{
+                                  paddingHorizontal: 12,
+                                  paddingVertical: 5,
+                                  borderRadius: 6,
+                                  backgroundColor: curVal === true ? colors.success : colors.subtleBg,
+                                  borderWidth: 1,
+                                  borderColor: curVal === true ? colors.success : colors.cardBorder
+                                }}
+                              >
+                                <Text style={{ fontSize: 11.5, fontWeight: '800', color: curVal === true ? '#04130e' : colors.textMuted }}>
+                                  ✓ Đúng
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() =>
+                                  setPracticeTfAnswers((prev) => ({
+                                    ...prev,
+                                    [qId]: { ...(prev[qId] || {}), [oId]: false }
+                                  }))
+                                }
+                                style={{
+                                  paddingHorizontal: 12,
+                                  paddingVertical: 5,
+                                  borderRadius: 6,
+                                  backgroundColor: curVal === false ? colors.danger : colors.subtleBg,
+                                  borderWidth: 1,
+                                  borderColor: curVal === false ? colors.danger : colors.cardBorder
+                                }}
+                              >
+                                <Text style={{ fontSize: 11.5, fontWeight: '800', color: curVal === false ? '#fff' : colors.textMuted }}>
+                                  ✕ Sai
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        )
+                      })}
+                    </View>
+                  ) : (
+                    <View style={{ gap: 6, marginTop: SPACING.sm }}>
+                      {(item.options || []).map((o: any, oIdx: number) => {
+                        const oId = o.id ?? o.option_id ?? oIdx
+                        const isSel = chosenOpt === oId
+                        return (
+                          <TouchableOpacity
+                            key={`rec_opt_${qId}_${oId}_${oIdx}`}
+                            style={[styles.practiceOpt, isSel && styles.practiceOptSel]}
+                            onPress={() =>
+                              setPracticeAnswers((prev) => ({ ...prev, [qId]: oId }))
+                            }
+                          >
+                            <Text style={[styles.practiceOptText, isSel && { color: colors.primary, fontWeight: '700' }]}>
+                              {o.content}
+                            </Text>
+                          </TouchableOpacity>
+                        )
+                      })}
+                    </View>
+                  )
                 ) : (
                   (item.explanation || item.explanation_image_url) && (
                     <View style={styles.explainBox}>

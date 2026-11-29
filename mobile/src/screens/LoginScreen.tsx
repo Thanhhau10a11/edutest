@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import {
   View,
   Text,
@@ -13,9 +13,10 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { RADIUS, SPACING, ThemeColors } from '../constants/theme'
+import { LOCAL_DEV_API_URL, PRODUCTION_API_URL, getBaseUrl, saveCustomBaseUrl } from '../constants/config'
 import { useTheme } from '../context/ThemeContext'
 import { useAuth } from '../context/AuthContext'
-import { GraduationCap, Lock, User, Eye, EyeOff, ArrowRight, Sun, Moon } from 'lucide-react-native'
+import { GraduationCap, Lock, User, Eye, EyeOff, ArrowRight, Sun, Moon, Server } from 'lucide-react-native'
 
 export const LoginScreen = () => {
   const { login } = useAuth()
@@ -30,6 +31,23 @@ export const LoginScreen = () => {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [activeServerUrl, setActiveServerUrl] = useState<string>(PRODUCTION_API_URL)
+  const [showCustomUrlInput, setShowCustomUrlInput] = useState(false)
+  const [customUrlDraft, setCustomUrlDraft] = useState('')
+
+  useEffect(() => {
+    getBaseUrl().then((u) => {
+      setActiveServerUrl(u)
+      setCustomUrlDraft(u)
+    })
+  }, [])
+
+  const handleSelectServer = async (targetUrl: string) => {
+    await saveCustomBaseUrl(targetUrl)
+    setActiveServerUrl(targetUrl)
+    setCustomUrlDraft(targetUrl)
+    setErrorMsg(null)
+  }
 
   const handleLogin = async () => {
     if (!username.trim() || !password.trim()) {
@@ -160,6 +178,95 @@ export const LoginScreen = () => {
 
           <View style={styles.helpRow}>
             <Text style={styles.helpText}>Quên mật khẩu? Liên hệ giáo viên chủ nhiệm</Text>
+          </View>
+
+          {/* Server Sync Selector (Localhost Dev vs Cloud VPS) */}
+          <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.subtleBorder, gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <Server size={13} color={colors.primary} />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textMuted }}>
+                  MÁY CHỦ DỮ LIỆU ĐỒNG BỘ:
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setShowCustomUrlInput((v) => !v)}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>
+                  {showCustomUrlInput ? 'Ẩn IP LAN' : 'Nhập IP LAN'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TouchableOpacity
+                onPress={() => handleSelectServer(LOCAL_DEV_API_URL)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 7,
+                  paddingHorizontal: 8,
+                  borderRadius: RADIUS.md,
+                  borderWidth: 1,
+                  borderColor: activeServerUrl === LOCAL_DEV_API_URL ? colors.success : colors.cardBorder,
+                  backgroundColor: activeServerUrl === LOCAL_DEV_API_URL ? 'rgba(49,213,160,0.14)' : colors.subtleBg,
+                  alignItems: 'center'
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: activeServerUrl === LOCAL_DEV_API_URL ? colors.success : colors.textMuted }}>
+                  Localhost (Web PC)
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => handleSelectServer(PRODUCTION_API_URL)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 7,
+                  paddingHorizontal: 8,
+                  borderRadius: RADIUS.md,
+                  borderWidth: 1,
+                  borderColor: activeServerUrl === PRODUCTION_API_URL ? colors.primary : colors.cardBorder,
+                  backgroundColor: activeServerUrl === PRODUCTION_API_URL ? 'rgba(139,124,246,0.16)' : colors.subtleBg,
+                  alignItems: 'center'
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: activeServerUrl === PRODUCTION_API_URL ? colors.primary : colors.textMuted }}>
+                  Cloud (edutest.io.vn)
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {showCustomUrlInput && (
+              <View style={{ flexDirection: 'row', gap: 6, marginTop: 4 }}>
+                <TextInput
+                  value={customUrlDraft}
+                  onChangeText={setCustomUrlDraft}
+                  placeholder="VD: http://192.168.1.10:5000/api/v1"
+                  placeholderTextColor={colors.textSubtle}
+                  autoCapitalize="none"
+                  style={{
+                    flex: 1,
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: RADIUS.sm,
+                    backgroundColor: colors.inputBg,
+                    borderWidth: 1,
+                    borderColor: colors.cardBorder,
+                    color: colors.text,
+                    fontSize: 11.5
+                  }}
+                />
+                <TouchableOpacity
+                  onPress={() => customUrlDraft.trim() && handleSelectServer(customUrlDraft.trim())}
+                  style={{
+                    paddingHorizontal: 12,
+                    justifyContent: 'center',
+                    borderRadius: RADIUS.sm,
+                    backgroundColor: colors.primary
+                  }}
+                >
+                  <Text style={{ color: '#fff', fontSize: 11.5, fontWeight: '700' }}>Lưu</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </View>
 

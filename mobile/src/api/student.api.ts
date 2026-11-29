@@ -28,8 +28,9 @@ export const studentApi = {
     const deviceId = await getOrCreateDeviceId()
     const res = await client.get(`/student/exams/${examId}/start`, {
       params: {
-        pin: pinCode || '',
-        deviceId
+        ...(pinCode ? { pin: pinCode } : {}),
+        device_id: deviceId,
+        device_name: `EduTest Mobile (${deviceId.slice(0, 8)})`
       }
     })
     return res.data
@@ -40,7 +41,12 @@ export const studentApi = {
     examId: number,
     payload: {
       attempt_id?: number
-      answers: Array<{ question_id: number; selected_option_id: number }>
+      answers: Array<{
+        question_id: number
+        selected_option_id?: number | null
+        answer_text?: string | null
+        tf_answers?: Record<string, boolean>
+      }>
       duration_seconds?: number
       cheatWarnings?: number
     }
@@ -73,7 +79,12 @@ export const studentApi = {
 
   // 8. Nộp bài luyện tập phục hồi kiến thức
   submitRecovery: async (payload: {
-    answers: Array<{ question_id: number; selected_option_id: number }>
+    answers: Array<{
+      question_id: number
+      selected_option_id?: number | null
+      answer_text?: string | null
+      tf_answers?: Record<string, boolean>
+    }>
   }) => {
     const client = await getApiClient()
     const res = await client.post('/student/recovery/submit', payload)
@@ -129,7 +140,12 @@ export const studentApi = {
 
   submitPractice: async (payload: {
     title?: string
-    answers: Array<{ question_id: number; selected_option_id: number | null }>
+    answers: Array<{
+      question_id: number
+      selected_option_id?: number | null
+      answer_text?: string | null
+      tf_answers?: Record<string, boolean>
+    }>
   }) => {
     const client = await getApiClient()
     const res = await client.post('/student/practice/submit', payload)
@@ -161,6 +177,13 @@ export const studentApi = {
   getStudyRoadmap: async () => {
     const client = await getApiClient()
     const res = await client.post('/chat/study-roadmap', {})
+    return res.data
+  },
+
+  // 16. Lấy lịch sử thông báo từ Giáo viên (đồng bộ với Web)
+  getBroadcasts: async (params?: { examId?: number; classId?: number; studentId?: number }) => {
+    const client = await getApiClient()
+    const res = await client.get('/monitor/broadcasts', { params })
     return res.data
   }
 }
