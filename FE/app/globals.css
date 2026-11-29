@@ -1511,6 +1511,10 @@ html[data-theme="light"] div[style*="background: rgba(20, 25, 42"],
 html[data-theme="light"] div[style*="background: rgba(20,25,42"],
 html[data-theme="light"] div[style*="background: rgba(13, 17, 27"],
 html[data-theme="light"] div[style*="background: rgba(13,17,27"],
+html[data-theme="light"] div[style*="background: rgba(12, 16, 28"],
+html[data-theme="light"] div[style*="background: rgba(12,16,28"],
+html[data-theme="light"] pre[style*="background: rgba(8, 11, 19"],
+html[data-theme="light"] pre[style*="background: rgba(8,11,19"],
 html[data-theme="light"] div[style*="background: rgba(11, 15, 26"],
 html[data-theme="light"] div[style*="background: rgba(11,15,26"],
 html[data-theme="light"] div[style*="background: rgba(10, 13, 24"],
@@ -1697,6 +1701,16 @@ html[data-theme="light"] [style*="color: #e2e8f0"]:not([style*="linear-gradient"
 html[data-theme="light"] [style*="color:#e2e8f0"]:not([style*="linear-gradient"]),
 html[data-theme="light"] [style*="color: rgb(226, 232, 240)"]:not([style*="linear-gradient"]) {
   color: #1e293b !important;
+}
+
+/* Keep white text inside AI Chatbox purple gradient launcher & user message bubbles in Light Mode */
+html[data-theme="light"] .ai-launcher-btn,
+html[data-theme="light"] .ai-launcher-btn span,
+html[data-theme="light"] .ai-user-bubble,
+html[data-theme="light"] .ai-user-bubble div,
+html[data-theme="light"] .ai-user-bubble span,
+html[data-theme="light"] .ai-user-bubble strong {
+  color: #ffffff !important;
 }
 
 /* ==============================================================

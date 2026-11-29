@@ -256,6 +256,7 @@ export default function AIChatboxWidget() {
       <AnimatePresence>
         {!isOpen && (
           <motion.button
+            className="ai-launcher-btn"
             initial={{ scale: 0.8, opacity: 0, y: 20 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.8, opacity: 0, y: 20 }}
@@ -510,6 +511,7 @@ export default function AIChatboxWidget() {
                       }}
                     >
                       <div
+                        className={isUser ? 'ai-user-bubble' : 'ai-bot-bubble'}
                         style={{
                           padding: '11px 14px',
                           borderRadius: isUser ? '15px 4px 15px 15px' : '4px 15px 15px 15px',
@@ -544,7 +546,7 @@ export default function AIChatboxWidget() {
                             {cleanMathText(msg.content)}
                           </div>
                         ) : (
-                          renderRichMathMarkdown(msg.content)
+                          renderRichMathMarkdown(msg.content, isDark)
                         )}
                       </div>
 

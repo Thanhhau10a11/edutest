@@ -335,7 +335,7 @@ export function parseQuestionsFromAIText(rawText: string): ParsedAIQuestion[] {
 /**
  * Render inline formatting: **bold**, `code`, và highlight công thức toán
  */
-function renderInlineFormatted(text: string): React.ReactNode {
+function renderInlineFormatted(text: string, isDark: boolean = true): React.ReactNode {
   const cleaned = cleanMathText(text)
   const tokens = cleaned.split(/(\*\*.*?\*\*|`[^`]+`)/g)
 
@@ -351,12 +351,13 @@ function renderInlineFormatted(text: string): React.ReactNode {
       return (
         <code
           key={idx}
+          className="ai-md-inline-code"
           style={{
             padding: '2px 6px',
             borderRadius: 6,
-            background: 'rgba(139, 124, 246, 0.14)',
-            border: '1px solid rgba(139, 124, 246, 0.3)',
-            color: 'var(--violet)',
+            background: isDark ? 'rgba(139, 124, 246, 0.16)' : 'rgba(109, 91, 226, 0.1)',
+            border: isDark ? '1px solid rgba(139, 124, 246, 0.32)' : '1px solid rgba(109, 91, 226, 0.25)',
+            color: isDark ? '#c4b5fd' : '#5b4bc4',
             fontSize: '0.92em',
             fontWeight: 600,
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
@@ -373,7 +374,7 @@ function renderInlineFormatted(text: string): React.ReactNode {
 /**
  * Render đầy đủ Markdown + Bảng (Table) + Tiêu đề (Heading) + Công thức Toán học cho Chatbox
  */
-export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
+export function renderRichMathMarkdown(rawContent: string, isDark: boolean = true): React.ReactNode {
   if (!rawContent) return null
 
   const segments = rawContent.split(/(```[\s\S]*?```)/g)
@@ -390,13 +391,14 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
       return (
         <pre
           key={segIdx}
+          className="ai-md-pre"
           style={{
             margin: '10px 0',
             padding: '11px 14px',
             borderRadius: 10,
-            background: 'rgba(8, 11, 19, 0.92)',
-            border: '1px solid rgba(139, 124, 246, 0.28)',
-            color: '#e2e8f0',
+            background: isDark ? 'rgba(8, 11, 19, 0.92)' : '#f1f5f9',
+            border: isDark ? '1px solid rgba(139, 124, 246, 0.28)' : '1px solid rgba(15, 23, 42, 0.12)',
+            color: isDark ? '#e2e8f0' : '#0f172a',
             fontSize: 12,
             overflowX: 'auto',
             lineHeight: 1.5,
@@ -471,15 +473,18 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
         elements.push(
           <div
             key={`tbl-${i}`}
+            className="ai-md-table-wrap"
             style={{
               margin: '10px 0',
               overflowX: 'auto',
               borderRadius: 10,
-              border: '1px solid rgba(139, 124, 246, 0.28)',
-              background: 'rgba(12, 16, 28, 0.85)',
+              border: isDark ? '1px solid rgba(139, 124, 246, 0.28)' : '1px solid rgba(109, 91, 226, 0.22)',
+              background: isDark ? 'rgba(12, 16, 28, 0.85)' : '#ffffff',
+              boxShadow: isDark ? 'none' : '0 2px 10px rgba(15, 23, 42, 0.04)',
             }}
           >
             <table
+              className="ai-md-table"
               style={{
                 width: '100%',
                 borderCollapse: 'collapse',
@@ -488,18 +493,23 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
               }}
             >
               <thead>
-                <tr style={{ background: 'rgba(139, 124, 246, 0.16)', borderBottom: '1px solid rgba(139, 124, 246, 0.25)' }}>
+                <tr
+                  style={{
+                    background: isDark ? 'rgba(139, 124, 246, 0.16)' : 'rgba(109, 91, 226, 0.1)',
+                    borderBottom: isDark ? '1px solid rgba(139, 124, 246, 0.25)' : '1px solid rgba(109, 91, 226, 0.2)',
+                  }}
+                >
                   {headers.map((h, hIdx) => (
                     <th
                       key={hIdx}
                       style={{
                         padding: '8px 10px',
                         fontWeight: 700,
-                        color: '#ddd6fe',
+                        color: isDark ? '#ddd6fe' : '#4c1d95',
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {renderInlineFormatted(h)}
+                      {renderInlineFormatted(h, isDark)}
                     </th>
                   ))}
                 </tr>
@@ -509,8 +519,18 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
                   <tr
                     key={rIdx}
                     style={{
-                      borderBottom: rIdx < bodyRows.length - 1 ? '1px solid rgba(255, 255, 255, 0.06)' : 'none',
-                      background: rIdx % 2 === 1 ? 'rgba(255, 255, 255, 0.02)' : 'transparent',
+                      borderBottom:
+                        rIdx < bodyRows.length - 1
+                          ? isDark
+                            ? '1px solid rgba(255, 255, 255, 0.06)'
+                            : '1px solid rgba(15, 23, 42, 0.08)'
+                          : 'none',
+                      background:
+                        rIdx % 2 === 1
+                          ? isDark
+                            ? 'rgba(255, 255, 255, 0.02)'
+                            : '#f8fafc'
+                          : 'transparent',
                     }}
                   >
                     {row.map((cell, cIdx) => {
@@ -520,14 +540,14 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
                           key={cIdx}
                           style={{
                             padding: '8px 10px',
-                            color: '#e2e8f0',
+                            color: isDark ? '#e2e8f0' : '#0f172a',
                             verticalAlign: 'top',
                             lineHeight: 1.45,
                           }}
                         >
                           {subLines.map((sl, slIdx) => (
                             <div key={slIdx} style={{ marginTop: slIdx > 0 ? 4 : 0 }}>
-                              {renderInlineFormatted(sl)}
+                              {renderInlineFormatted(sl, isDark)}
                             </div>
                           ))}
                         </td>
@@ -557,7 +577,7 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
               borderBottom: level <= 2 ? '1px solid rgba(139, 124, 246, 0.22)' : 'none',
               fontSize,
               fontWeight: 700,
-              color: 'var(--violet)',
+              color: isDark ? '#a78bfa' : '#5b4bc4',
               display: 'flex',
               alignItems: 'center',
               gap: 6,
@@ -568,11 +588,11 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
                 width: 6,
                 height: 6,
                 borderRadius: '50%',
-                background: 'var(--violet)',
+                background: isDark ? '#a78bfa' : '#5b4bc4',
                 flexShrink: 0,
               }}
             />
-            <span>{renderInlineFormatted(headingText)}</span>
+            <span>{renderInlineFormatted(headingText, isDark)}</span>
           </div>
         )
         i++
@@ -594,8 +614,8 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
               lineHeight: 1.5,
             }}
           >
-            <span style={{ color: 'var(--violet)', fontWeight: 700, marginTop: 1 }}>•</span>
-            <div style={{ flex: 1 }}>{renderInlineFormatted(bulletMatch[1])}</div>
+            <span style={{ color: isDark ? '#a78bfa' : '#5b4bc4', fontWeight: 700, marginTop: 1 }}>•</span>
+            <div style={{ flex: 1 }}>{renderInlineFormatted(bulletMatch[1], isDark)}</div>
           </div>
         )
         i++
@@ -615,8 +635,9 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
               margin: '4px 0',
               padding: '6px 10px',
               borderRadius: 8,
-              background: 'rgba(139, 124, 246, 0.08)',
-              border: '1px solid rgba(139, 124, 246, 0.2)',
+              background: isDark ? 'rgba(139, 124, 246, 0.08)' : 'rgba(109, 91, 226, 0.06)',
+              border: isDark ? '1px solid rgba(139, 124, 246, 0.2)' : '1px solid rgba(109, 91, 226, 0.2)',
+              color: isDark ? '#e2e8f0' : '#0f172a',
               lineHeight: 1.45,
             }}
           >
@@ -625,8 +646,8 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
                 width: 20,
                 height: 20,
                 borderRadius: 6,
-                background: 'rgba(139, 124, 246, 0.2)',
-                color: 'var(--violet)',
+                background: isDark ? 'rgba(139, 124, 246, 0.2)' : 'rgba(109, 91, 226, 0.14)',
+                color: isDark ? '#c4b5fd' : '#5b4bc4',
                 fontWeight: 700,
                 fontSize: 11,
                 display: 'grid',
@@ -636,7 +657,7 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
             >
               {optionMatch[1]}
             </span>
-            <div style={{ flex: 1 }}>{renderInlineFormatted(optionMatch[2])}</div>
+            <div style={{ flex: 1 }}>{renderInlineFormatted(optionMatch[2], isDark)}</div>
           </div>
         )
         i++
@@ -658,16 +679,18 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
               margin: '6px 0',
               padding: '8px 12px',
               borderRadius: 9,
-              background: 'linear-gradient(135deg, rgba(139, 124, 246, 0.14), rgba(49, 213, 160, 0.06))',
-              border: '1px solid rgba(139, 124, 246, 0.3)',
-              color: 'inherit',
+              background: isDark
+                ? 'linear-gradient(135deg, rgba(139, 124, 246, 0.14), rgba(49, 213, 160, 0.06))'
+                : 'linear-gradient(135deg, rgba(109, 91, 226, 0.09), rgba(16, 185, 129, 0.06))',
+              border: isDark ? '1px solid rgba(139, 124, 246, 0.3)' : '1px solid rgba(109, 91, 226, 0.24)',
+              color: isDark ? '#f1f5f9' : '#0f172a',
               fontWeight: 600,
               fontSize: 13.5,
               letterSpacing: '0.01em',
               fontFamily: 'Inter, system-ui, sans-serif',
             }}
           >
-            {renderInlineFormatted(cleanedLine)}
+            {renderInlineFormatted(cleanedLine, isDark)}
           </div>
         )
         i++
@@ -677,7 +700,7 @@ export function renderRichMathMarkdown(rawContent: string): React.ReactNode {
       // Paragraph bình thường
       elements.push(
         <div key={`p-${i}`} style={{ margin: '4px 0', lineHeight: 1.55 }}>
-          {renderInlineFormatted(trimmed)}
+          {renderInlineFormatted(trimmed, isDark)}
         </div>
       )
       i++
