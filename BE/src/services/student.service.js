@@ -125,10 +125,11 @@ class StudentService {
       attemptMap[attempt.exam_id] = attempt;
     });
 
-    // 3. Kết hợp thông tin đề thi và trạng thái làm bài của học sinh
+    // 3. Kết hợp thông tin đề thi và trạng thái làm bài của học sinh + Cấu hình Mã PIN ca thi
     const result = assignments.map((assign) => {
       const exam = assign.exam;
       const attempt = attemptMap[exam.id];
+      const pinConfig = getExamPinConfig(exam.id, classId);
 
       const now = new Date();
       const startDt = assign.start_time ? new Date(assign.start_time) : null;
@@ -147,7 +148,7 @@ class StudentService {
         total_questions: exam.total_questions,
         teacher: exam.teacher,
         is_open: assign.is_open,
-        requires_pin: false,
+        requires_pin: Boolean(pinConfig.isPinRequired),
         start_time: assign.start_time,
         end_time: assign.end_time,
         schedule_status: scheduleStatus,
@@ -206,7 +207,23 @@ class StudentService {
     // 2. Lấy thông tin học sinh
     const student = await Student.findByPk(studentId);
 
-    // 2.1. KIỂM TRA GIỚI HẠN 1 TÀI KHOẢN TRÊN 1 THIẾT BỊ DUY NHẤT (CHỐNG LÀM HỘ BÀI TỪ BÊN NGOÀI)
+    // 2.1. KIỂM TRA MÃ PIN CỦA CA THI (dùng chung cho tất cả các lớp của đề thi)
+    const pinConfig = getExamPinConfig(examId, classId);
+    if (pinConfig && pinConfig.isPinRequired) {
+      const submittedPin = String(pinCode || '').trim();
+      if (!submittedPin || submittedPin !== String(pinConfig.pinCode).trim()) {
+        const error = new Error(
+          !submittedPin
+            ? 'Ca thi này yêu cầu nhập Mã PIN bảo mật (6 chữ số) do Giáo viên cung cấp tại phòng thi!'
+            : 'Mã PIN ca thi không chính xác! Vui lòng kiểm tra lại mã PIN 6 số từ Giáo viên coi thi.'
+        );
+        error.statusCode = 403;
+        error.code = 'INVALID_EXAM_PIN';
+        throw error;
+      }
+    }
+
+    // 2.2. KIỂM TRA GIỚI HẠN 1 TÀI KHOẢN TRÊN 1 THIẾT BỊ DUY NHẤT (CHỐNG LÀM HỘ BÀI TỪ BÊN NGOÀI)
     if (deviceId) {
       const lockCheck = verifyOrAcquireDeviceLock({
         studentId,

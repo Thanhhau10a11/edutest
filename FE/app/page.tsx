@@ -746,7 +746,7 @@ function MainDashboardContent() {
       {/* Main Content Area */}
       <section className="main-content">
         <header className="topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 auto' }}>
             <button
               type="button"
               className="topbar-sidebar-toggle mobile-only"
@@ -768,13 +768,13 @@ function MainDashboardContent() {
             <ThemeToggle />
 
             {/* Live Socket Status */}
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 8, background: socketConnected ? 'rgba(49,213,160,0.1)' : 'rgba(255,255,255,0.05)', border: `1px solid ${socketConnected ? 'rgba(49,213,160,0.3)' : 'var(--line)'}`, color: socketConnected ? '#31d5a0' : '#8891a9', fontSize: 11, fontWeight: 600 }}>
-              <span className={socketConnected ? 'pulse-dot' : ''} style={{ width: 6, height: 6, borderRadius: '50%', background: socketConnected ? '#31d5a0' : '#69738d' }} />
+            <div className="topbar-socket-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 11px', borderRadius: 8, background: socketConnected ? 'rgba(49,213,160,0.1)' : 'rgba(255,255,255,0.05)', border: `1px solid ${socketConnected ? 'rgba(49,213,160,0.3)' : 'var(--line)'}`, color: socketConnected ? '#31d5a0' : '#8891a9', fontSize: 11.5, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>
+              <span className={socketConnected ? 'pulse-dot' : ''} style={{ width: 6, height: 6, borderRadius: '50%', background: socketConnected ? '#31d5a0' : '#69738d', flexShrink: 0 }} />
               {socketConnected ? 'Socket Live' : 'Offline'}
             </div>
 
             {/* Role Badge */}
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 8, background: 'rgba(139,124,246,0.12)', border: '1px solid rgba(139,124,246,0.3)', color: '#a78bfa', fontSize: 12, fontWeight: 600 }}>
+            <div className="topbar-role-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 11px', borderRadius: 8, background: 'rgba(139,124,246,0.12)', border: '1px solid rgba(139,124,246,0.3)', color: '#a78bfa', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>
               <GraduationCap size={15} />
               Giáo viên
             </div>
@@ -1003,12 +1003,65 @@ function MainDashboardContent() {
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>
                   <Bell size={16} color="#f5ad52" />
                   <span>Phát thông báo nhanh tới {currentClass?.name || 'Lớp 10A1'}</span>
+
+                  {/* Unified Exam PIN Badge */}
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      fontSize: 12.5,
+                      padding: '3px 10px',
+                      borderRadius: 8,
+                      background: 'rgba(245,158,11,0.12)',
+                      color: '#d97706',
+                      border: '1px solid rgba(245,158,11,0.4)',
+                      fontWeight: 700
+                    }}
+                    title="Mã PIN chung của đề thi này (áp dụng cho tất cả các lớp)"
+                  >
+                    <KeyRound size={13} />
+                    <span>PIN:</span>
+                    <strong style={{ fontFamily: 'monospace', fontSize: 14, letterSpacing: 2, color: '#f59e0b' }}>
+                      {overviewPinCode}
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await api.monitor.updateExamPin(selectedExamId, selectedClassId, { regenerate: true, isPinRequired: true })
+                          if (res.data?.pinCode) setOverviewPinCode(res.data.pinCode)
+                        } catch {
+                          setOverviewPinCode(String(Math.floor(100000 + Math.random() * 900000)))
+                        }
+                      }}
+                      style={{
+                        border: '1px solid rgba(245,158,11,0.35)',
+                        background: 'transparent',
+                        color: '#d97706',
+                        borderRadius: 5,
+                        padding: '1px 6px',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Đổi PIN
+                    </button>
+                  </span>
                 </div>
 
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => handleSendQuickBroadcast(`🔑 MÃ PIN CA THI: ${overviewPinCode} — Các em nhập đúng 6 số này để vào làm bài.`, 'info')}
+                    style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid rgba(14,165,233,0.4)', background: 'rgba(14,165,233,0.12)', color: '#0284c7', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}
+                  >
+                    🔑 Phát PIN ({overviewPinCode})
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleSendQuickBroadcast('⏰ Còn 5 phút làm bài, các em kiểm tra lại đáp án trước khi nộp!', 'warning')}

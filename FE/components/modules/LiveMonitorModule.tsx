@@ -851,6 +851,69 @@ export default function LiveMonitorModule({ onBack, embedded = false }: { onBack
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {/* Compact Unified Exam PIN Controls */}
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '4px 10px',
+                  borderRadius: 8,
+                  background: 'rgba(245, 158, 11, 0.12)',
+                  border: '1px solid rgba(245, 158, 11, 0.4)'
+                }}
+                title="Mã PIN chung của đề thi này (áp dụng cho tất cả các lớp)"
+              >
+                <KeyRound size={13} color="#d97706" />
+                <span style={{ fontSize: 12, fontWeight: 700, color: '#d97706' }}>PIN:</span>
+                <strong style={{ fontFamily: 'monospace', fontSize: 14, letterSpacing: 2, color: '#f59e0b' }}>
+                  {pinConfig.pinCode}
+                </strong>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(pinConfig.pinCode)
+                    setBroadcastBannerToast(`📋 Đã sao chép mã PIN ca thi: ${pinConfig.pinCode}`)
+                    setTimeout(() => setBroadcastBannerToast(null), 2500)
+                  }}
+                  style={{ border: 0, background: 'transparent', color: '#d97706', cursor: 'pointer', display: 'grid', placeItems: 'center', padding: 2 }}
+                  title="Sao chép mã PIN"
+                >
+                  <Copy size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRegeneratePin}
+                  disabled={isUpdatingSecurity}
+                  style={{ border: '1px solid rgba(245,158,11,0.35)', background: 'transparent', color: '#d97706', borderRadius: 5, padding: '2px 6px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                  title="Đổi mã PIN mới"
+                >
+                  Đổi
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSendBroadcast(
+                      `🔑 MÃ PIN CA THI: ${pinConfig.pinCode} — Các em nhập đúng 6 chữ số này để vào làm bài.`,
+                      'info',
+                      null
+                    )
+                  }
+                  style={{ border: '1px solid rgba(14,165,233,0.4)', background: 'rgba(14,165,233,0.12)', color: '#0284c7', borderRadius: 5, padding: '2px 7px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                  title="Phát mã PIN tới màn hình lớp"
+                >
+                  Phát PIN
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTogglePinRequired}
+                  style={{ border: '1px solid var(--line)', background: 'var(--bg)', color: 'var(--muted)', borderRadius: 5, padding: '2px 6px', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}
+                  title={pinConfig.isPinRequired ? 'Tắt yêu cầu nhập PIN' : 'Bật yêu cầu nhập PIN'}
+                >
+                  {pinConfig.isPinRequired ? 'Tắt PIN' : 'Bật PIN'}
+                </button>
+              </div>
+
               <span
                 style={{
                   fontSize: 12,

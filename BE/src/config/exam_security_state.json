@@ -55,6 +55,55 @@
       "pinCode": "376987",
       "isPinRequired": true,
       "updatedAt": "2026-11-29T01:37:57.107Z"
+    },
+    "exam_1": {
+      "examId": 1,
+      "classId": 1,
+      "pinCode": "216517",
+      "isPinRequired": true,
+      "updatedAt": "2026-11-30T08:12:47.856Z"
+    },
+    "exam_11": {
+      "examId": 11,
+      "classId": null,
+      "pinCode": "352307",
+      "isPinRequired": true,
+      "updatedAt": "2026-11-30T08:12:47.922Z"
+    },
+    "exam_10": {
+      "examId": 10,
+      "classId": null,
+      "pinCode": "338728",
+      "isPinRequired": true,
+      "updatedAt": "2026-11-30T08:12:47.923Z"
+    },
+    "exam_9": {
+      "examId": 9,
+      "classId": null,
+      "pinCode": "325149",
+      "isPinRequired": true,
+      "updatedAt": "2026-11-30T08:12:47.923Z"
+    },
+    "exam_8": {
+      "examId": 8,
+      "classId": null,
+      "pinCode": "311570",
+      "isPinRequired": true,
+      "updatedAt": "2026-11-30T08:12:47.931Z"
+    },
+    "exam_2": {
+      "examId": 2,
+      "classId": null,
+      "pinCode": "230096",
+      "isPinRequired": true,
+      "updatedAt": "2026-11-30T08:12:47.932Z"
+    },
+    "exam_3": {
+      "examId": 3,
+      "classId": null,
+      "pinCode": "243675",
+      "isPinRequired": true,
+      "updatedAt": "2026-11-30T08:12:47.942Z"
     }
   },
   "deviceLocks": {

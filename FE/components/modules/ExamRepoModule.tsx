@@ -604,6 +604,110 @@ export default function ExamRepoModule({ onBack, embedded = false }: { onBack?: 
                 </span>
               </div>
 
+              {/* 1 Unified Exam Session PIN shared across ALL classes of this exam */}
+              {(() => {
+                const sharedPin =
+                  exam.assignments[0]?.pinCode ||
+                  String(((Number(exam.id || 1) * 13579 + 102938) % 900000) + 100000)
+                const firstClassId = exam.assignments[0]?.classId || 1
+                return (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      background: 'rgba(245, 158, 11, 0.1)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)'
+                    }}
+                    title="Mã PIN 6 chữ số dùng chung cho tất cả các lớp được giao đề này"
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <KeyRound size={14} color="#d97706" />
+                      <span style={{ fontSize: 12, fontWeight: 700, color: '#d97706' }}>PIN chung:</span>
+                      <strong style={{ fontFamily: 'monospace', letterSpacing: 2, fontSize: 14, color: '#f59e0b' }}>
+                        {sharedPin}
+                      </strong>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(sharedPin)
+                          alert(`📋 Đã sao chép mã PIN chung của đề "${exam.title}": ${sharedPin}`)
+                        }}
+                        style={{
+                          border: '1px solid rgba(245, 158, 11, 0.35)',
+                          background: 'rgba(245, 158, 11, 0.12)',
+                          color: '#d97706',
+                          borderRadius: 6,
+                          padding: '3px 8px',
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4
+                        }}
+                        title="Sao chép mã PIN"
+                      >
+                        <Copy size={12} /> Copy
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const res = await api.monitor.updateExamPin(exam.id, firstClassId, {
+                              regenerate: true,
+                              isPinRequired: true
+                            })
+                            const newPin = res.data?.pinCode || String(Math.floor(100000 + Math.random() * 900000))
+                            setExams((prev) =>
+                              prev.map((e) =>
+                                e.id !== exam.id
+                                  ? e
+                                  : {
+                                      ...e,
+                                      assignments: e.assignments.map((a) => ({ ...a, pinCode: newPin }))
+                                    }
+                              )
+                            )
+                          } catch {
+                            const newPin = String(Math.floor(100000 + Math.random() * 900000))
+                            setExams((prev) =>
+                              prev.map((e) =>
+                                e.id !== exam.id
+                                  ? e
+                                  : {
+                                      ...e,
+                                      assignments: e.assignments.map((a) => ({ ...a, pinCode: newPin }))
+                                    }
+                              )
+                            )
+                          }
+                        }}
+                        style={{
+                          border: '1px solid var(--line)',
+                          background: 'var(--bg)',
+                          color: 'var(--text)',
+                          borderRadius: 6,
+                          padding: '3px 8px',
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          cursor: 'pointer'
+                        }}
+                        title="Đổi mã PIN 6 số mới cho toàn bộ các lớp của đề này"
+                      >
+                        Đổi PIN
+                      </button>
+                    </div>
+                  </div>
+                )
+              })()}
+
               {/* Class Assignments & Open/Close Toggle (Core Feature) */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

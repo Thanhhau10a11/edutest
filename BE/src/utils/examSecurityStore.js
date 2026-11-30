@@ -40,26 +40,33 @@ function saveState() {
 
 loadState();
 
-function generateDeterministicPin(examId, classId) {
-  const num = ((Number(examId || 1) * 13579 + Number(classId || 1) * 24680 + 102938) % 900000) + 100000;
+function generateDeterministicPin(examId) {
+  const num = ((Number(examId || 1) * 13579 + 102938) % 900000) + 100000;
   return String(num).padStart(6, '0');
 }
 
 function getExamPinConfig(examId, classId) {
-  return {
-    examId: Number(examId),
-    classId: Number(classId),
-    pinCode: '',
-    isPinRequired: false,
-    updatedAt: new Date().toISOString()
-  };
+  const key = `exam_${Number(examId)}`;
+  if (!state.pins[key]) {
+    state.pins[key] = {
+      examId: Number(examId),
+      classId: classId ? Number(classId) : null,
+      pinCode: generateDeterministicPin(examId),
+      isPinRequired: true,
+      updatedAt: new Date().toISOString()
+    };
+    saveState();
+  }
+  return state.pins[key];
 }
 
 function setExamPinConfig({ examId, classId, pinCode, isPinRequired }) {
   const current = getExamPinConfig(examId, classId);
-  const key = `${examId}_${classId}`;
+  const key = `exam_${Number(examId)}`;
   state.pins[key] = {
     ...current,
+    examId: Number(examId),
+    classId: classId ? Number(classId) : current.classId,
     pinCode: pinCode !== undefined && String(pinCode).trim() !== '' ? String(pinCode).trim() : current.pinCode,
     isPinRequired: isPinRequired !== undefined ? Boolean(isPinRequired) : current.isPinRequired,
     updatedAt: new Date().toISOString()
