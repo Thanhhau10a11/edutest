@@ -106,7 +106,7 @@ export const LoginScreen = () => {
             <GraduationCap size={36} color="#fff" />
           </View>
           <Text style={styles.appTitle}>EduTest</Text>
-          <Text style={styles.appSubtitle}>CỔNG KHẢO THÍ HỌC SINH</Text>
+          <Text style={styles.appSubtitle}>CỔNG KHẢO SÁT HỌC SINH</Text>
         </View>
 
         {/* Login Form Card */}
@@ -272,7 +272,7 @@ export const LoginScreen = () => {
 
         {/* Footer */}
         <View style={styles.footer}>
-          <Text style={styles.footerText}>Hệ thống Khảo thí & Đánh giá Trực tuyến EduTest</Text>
+          <Text style={styles.footerText}>Hệ thống Khảo sát & Đánh giá Trực tuyến EduTest</Text>
           <Text style={styles.footerSub}>Phiên bản 2.6 Enterprise</Text>
         </View>
       </ScrollView>

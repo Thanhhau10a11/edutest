@@ -120,7 +120,7 @@ export default function LoginPage() {
           </div>
 
           <h1 className="brand-heading">
-            Khảo thí thông minh,<br />
+            Khảo sát thông minh,<br />
             <span className="gradient-text">Giám sát trực tiếp</span>
           </h1>
 
