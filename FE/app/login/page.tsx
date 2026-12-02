@@ -119,9 +119,9 @@ export default function LoginPage() {
             <span className="pulse-dot" /> NỀN TẢNG THI TRỰC TUYẾN & GIÁM SÁT THỜI GIAN THỰC
           </div>
 
-          <h1 className="brand-heading">
-            Khảo sát thông minh,<br />
-            <span className="gradient-text">Giám sát trực tiếp</span>
+          <h1 className="brand-heading" style={{ fontSize: 'clamp(26px, 2.6vw, 38px)', lineHeight: 1.25 }}>
+            HỆ THỐNG HỖ TRỢ HỌC TẬP,<br />
+            <span className="gradient-text">KIỂM TRA, ĐÁNH GIÁ TRÊN MÁY TÍNH VÀ ĐIỆN THOẠI</span>
           </h1>
 
           <p className="brand-description">

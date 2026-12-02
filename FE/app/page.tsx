@@ -1526,7 +1526,7 @@ function MainDashboardContent() {
               <div className="section-title">
                 <div>
                   <h2>Lối tắt các phân hệ nghiệp vụ</h2>
-                  <p>Truy cập trực tiếp 5 module quản trị và khảo sát với đầy đủ API của EduTest</p>
+                  <p>Truy cập trực tiếp 5 module quản trị, kiểm tra và đánh giá với đầy đủ API của EduTest</p>
                 </div>
               </div>
 
